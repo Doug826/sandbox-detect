@@ -34,13 +34,40 @@ def test_power_matches_theory_midrange():
     assert abs(p["anisotropic"] - ob.predicted_isotropy_power(x, n // 2, s)) < 0.08
 
 
-def test_watching_makes_no_difference_without_shortcut():
-    ring = w.LazyRing(coarsen=1)
-    assert np.allclose(ring.run(0.2, True, steps=800), ring.run(0.2, False, steps=800))
+def test_no_shortcut_means_no_difference():
+    reg = w.LazyRegion(1600, 288, 1)
+    up, now = w.wave_packet(8192, 0.2, 120, 600, 0.5)
+    f, _ = w.simulate(up, now, reg, 1500, 0.5, "fine", detectors=(2000,))
+    z, _ = w.simulate(up, now, reg, 1500, 0.5, "lazy", detectors=(2000,))
+    assert np.allclose(f[2000], z[2000])
 
 
-def test_lazy_shortcut_keeps_wave_speed_to_leading_order():
-    # a long wave crossing a mildly coarsened stretch should arrive almost unchanged
-    base = w.LazyRing(coarsen=1).run(0.025, True)
-    lazy = w.LazyRing(coarsen=2).run(0.025, False)
-    assert np.sum((lazy - base) ** 2) < 1e-3 * np.sum(base**2)
+def test_exact_transfer_matches_simulation():
+    reg = w.LazyRegion(1600, 576, 4)
+    d_down = reg.hi + 600
+    up, now = w.wave_packet(8192, 0.1, 120, 600, 0.5)
+    steps = int((2 * 576 + 1400 + 900) / 0.5)
+    f, _ = w.simulate(up, now, reg, steps, 0.5, "fine", detectors=(1200, d_down))
+    z, _ = w.simulate(up, now, reg, steps, 0.5, "lazy", detectors=(1200, d_down))
+    pd, pu = w.predict_lazy_traces(f[d_down][0], f[1200][0], reg, 1200, 0.5)
+    E = np.sum(f[d_down][0] ** 2)
+    assert np.sum((pd - z[d_down][0]) ** 2) < 1e-4 * E
+    assert np.sum((pu - (z[1200][0] - f[1200][0])) ** 2) < 1e-4 * E
+
+
+def test_adaptive_with_huge_threshold_equals_lazy_and_tiny_equals_fine():
+    reg = w.LazyRegion(1600, 288, 4)
+    up, now = w.wave_packet(8192, 0.1, 120, 600, 0.5)
+    z, _ = w.simulate(up, now, reg, 3000, 0.5, "lazy", detectors=(2500,))
+    a, fr = w.simulate(up, now, reg, 3000, 0.5, "adaptive", theta=1e9, detectors=(2500,))
+    assert np.allclose(z[2500], a[2500]) and fr[0] == 1.0
+    f, _ = w.simulate(up, now, reg, 3000, 0.5, "fine", detectors=(2500,))
+    b, fr = w.simulate(up, now, reg, 3000, 0.5, "adaptive", theta=-1.0, detectors=(2500,))
+    assert np.allclose(f[2500], b[2500]) and fr[0] == 0.0
+
+
+def test_two_term_phase_formula_matches_exact_solver():
+    for c, k, L in [(2, 0.05, 768), (4, 0.05, 1536), (3, 0.025, 768)]:
+        om = 4 * np.arcsin(np.sin(k / 2) * 0.5)
+        T, _ = w.lazy_transfer(om, w.LazyRegion(1600, L, c), 0.5)
+        assert abs(np.angle(T) - w.lazy_phase_leading(k, c, L)) < 0.05 * abs(w.lazy_phase_leading(k, c, L)) + 1e-4

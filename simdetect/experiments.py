@@ -93,55 +93,193 @@ def timestep_dial():
     return rows
 
 
-def lazy_dial():
-    """E4: rendering on demand. Does watching a region change what crosses it?
+N_RING, DT_RING, LO, D_UP, START, WIDTH = 8192, 0.5, 1600, 1200, 600, 120
+NOISE, REPEATS = 0.05, 20        # detector noise per sample (probe peak = 1), repeats per case
 
-    The observer sends identical wave packets through a stretch of the world,
-    sometimes watching the stretch and sometimes not, and compares what
-    arrives. In an unsimulated world the two cases must agree.
+
+def _steps(region):
+    d_down = region.hi + 600
+    t_down = d_down - START
+    t_echo = (LO - START) + 2 * region.L + (LO - D_UP)
+    return int((max(t_down, t_echo) + 900) / DT_RING), d_down
+
+
+def _window(base, frac=1e-3):
+    env = np.abs(base)
+    return env > frac * env.max()
+
+
+def _power(diff2, dof, noise=NOISE, repeats=REPEATS):
+    """Chance an observer comparing watched and unwatched runs sees a difference."""
+    if diff2 <= 0:
+        return ALPHA
+    lam = repeats * diff2 / (2 * noise**2)
+    return float(stats.ncx2.sf(stats.chi2.isf(ALPHA, dof), dof, lam))
+
+
+def _lazy_case(k0, c, L, amp=1.0):
+    region = w.LazyRegion(LO, L, c)
+    steps, d_down = _steps(region)
+    up, now = w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, amp)
+    f, _ = w.simulate(up, now, region, steps, DT_RING, "fine", detectors=(D_UP, d_down))
+    z, _ = w.simulate(up, now, region, steps, DT_RING, "lazy", detectors=(D_UP, d_down))
+    base_d, base_u = f[d_down][0], f[D_UP][0]
+    pred_d, pred_u = w.predict_lazy_traces(base_d, base_u, region, D_UP, DT_RING)
+    win_d = _window(base_d)
+    # reflection window: the incident packet's window, delayed by the round trip to the region
+    shift = int(2 * (LO - D_UP) / DT_RING)
+    win_u = np.roll(_window(base_u), shift)
+    win_u[:shift] = False
+    sim = {"down": float(np.sum(((z[d_down][0] - base_d) ** 2)[win_d])),
+           "up": float(np.sum(((z[D_UP][0] - base_u) ** 2)[win_u]))}
+    pred = {"down": float(np.sum(((pred_d - base_d) ** 2)[win_d])),
+            "up": float(np.sum((pred_u ** 2)[win_u]))}
+    return sim, pred, int(win_d.sum()), int(win_u.sum()), float(np.sum(base_d**2))
+
+
+def lazy_dial():
+    """E4: rendering on demand, against the exact transfer-function prediction.
+
+    The observer sends identical packets through a stretch they are not
+    watching and through the same stretch while watching, and compares what
+    arrives downstream (transmission) and what comes back (reflection).
     """
     coarsens = [1, 2, 3, 4, 6, 8, 12, 16]
-    k0s = [0.025, 0.05, 0.1, 0.2, 0.4]
-    noise, repeats = 0.5, 20         # per-sample detector noise, trials per case
-    length = 1200
-    rows = []
-    grid = np.zeros((len(k0s), len(coarsens)))
-    pred = np.zeros_like(grid)
-
-    def _power(diff2, dof):
-        lam = repeats * diff2 / (2 * noise**2)
-        crit = stats.chi2.isf(ALPHA, dof)
-        return float(stats.ncx2.sf(crit, dof, lam)) if lam > 0 else ALPHA
-
+    k0s = [0.05, 0.1, 0.2, 0.4]
+    L = 1152
+    rows, sim_pw, pred_pw = [], np.zeros((len(k0s), len(coarsens))), np.zeros((len(k0s), len(coarsens)))
     for i, k0 in enumerate(k0s):
-        base = w.LazyRing(coarsen=1).run(k0, watched=True)
-        energy = float(np.sum(base**2))
         for j, c in enumerate(coarsens):
-            trace = w.LazyRing(coarsen=c).run(k0, watched=False)
-            diff2 = float(np.sum((trace - base) ** 2))
-            phi = float(w.lazy_phase_shift(k0, c, length))
-            # past half a cycle the packet is simply out of step: treat as fully decorrelated
-            diff2_pred = energy * (2 * (1 - np.cos(phi)) if abs(phi) < np.pi else 2.0)
-            grid[i, j] = _power(diff2, len(base))
-            pred[i, j] = _power(diff2_pred, len(base))
-            rows.append([k0, c, 2 * np.pi / k0 / c, phi, diff2, diff2_pred,
-                         grid[i, j], pred[i, j]])
-    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+            sim, pred, nd, nu, E = _lazy_case(k0, c, L)
+            ps_d, ps_u = _power(sim["down"], nd), _power(sim["up"], nu)
+            pp_d, pp_u = _power(pred["down"], nd), _power(pred["up"], nu)
+            sim_pw[i, j], pred_pw[i, j] = max(ps_d, ps_u), max(pp_d, pp_u)
+            lead = w.lazy_phase_leading(k0, c, L)
+            rows.append([k0, c, 2 * np.pi / k0 / c, sim["down"] / E, pred["down"] / E,
+                         lead**2, sim["up"] / E, pred["up"] / E, ps_d, ps_u, sim_pw[i, j], pred_pw[i, j]])
+    # threshold: error energy (as a fraction of the probe's) that half of observers would catch
+    _, _, nd, nu, E = _lazy_case(k0s[0], 1, L)
+    from scipy.optimize import brentq
+    thr_d = brentq(lambda x: _power(x * E, nd) - 0.5, 1e-12, 10) 
+    thr_u = brentq(lambda x: _power(x * E, nu) - 0.5, 1e-12, 10)
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
     for i, k0 in enumerate(k0s):
-        line, = ax.plot(coarsens, grid[i], "o", ms=5,
-                        label=f"wavelength = {2*np.pi/k0:.0f} cells")
-        ax.plot(coarsens, pred[i], "-", lw=1, color=line.get_color())
-    ax.set_xscale("log", base=2)
-    ax.set_xlabel("detail dropped in unwatched region (keep 1 point in c)")
-    ax.set_ylabel("chance observer detects that watching matters")
-    ax.set_title("Rendering-on-demand dial: points = observers, lines = theory")
-    ax.legend(fontsize=8)
+        sub = rows[i * len(coarsens) + 1:(i + 1) * len(coarsens)]
+        cs = [r[1] for r in sub]
+        lab = f"wavelength {2*np.pi/k0:.0f} cells"
+        line, = ax[0].plot(cs, [r[3] for r in sub], "o", ms=5, label=lab)
+        ax[0].plot(cs, [r[4] for r in sub], "-", lw=1, color=line.get_color())
+        ax[1].plot(cs, [r[6] for r in sub], "o", ms=5, color=line.get_color())
+        ax[1].plot(cs, [r[7] for r in sub], "-", lw=1, color=line.get_color())
+    ax[0].axhline(thr_d, color="grey", ls=":", lw=1)
+    ax[1].axhline(thr_u, color="grey", ls=":", lw=1)
+    ax[0].text(2.05, thr_d * 1.6, "half of observers catch it", fontsize=8, color="grey")
+    for a_, t_ in zip(ax, ["Wave that crossed the stretch", "Echo off the stretch"]):
+        a_.set_xscale("log", base=2)
+        a_.set_yscale("log")
+        a_.set_xlabel("detail dropped in unwatched stretch (keep 1 point in c)")
+        a_.set_title(t_ + ": points = simulation, lines = exact theory", fontsize=10)
+    ax[0].set_ylabel("difference energy / probe energy (watched vs unwatched)")
+    ax[0].legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(OUT / "lazy_dial.png", dpi=140)
     plt.close(fig)
     _write("lazy_dial.csv", ["k0", "coarsen", "points_per_wavelength_unwatched",
-                             "predicted_phase_shift_rad", "trace_diff_sq",
-                             "predicted_trace_diff_sq", "power", "predicted_power"], rows)
+                             "down_diff_over_E_sim", "down_diff_over_E_exact",
+                             "down_diff_over_E_leading_order", "reflection_over_E_sim",
+                             "reflection_over_E_exact", "power_transmission",
+                             "power_reflection", "power_best_sim", "power_best_exact"], rows)
+    return rows
+
+
+def lazy_length():
+    """E5: errors build up with the distance travelled through unwatched space."""
+    k0, c = 0.1, 2
+    rows = []
+    for L in [144, 288, 576, 1152, 2304]:
+        sim, pred, nd, _, E = _lazy_case(k0, c, L)
+        rows.append([L, sim["down"] / E, pred["down"] / E, w.lazy_phase_leading(k0, c, L) ** 2,
+                     _power(sim["down"], nd)])
+    _write("lazy_length.csv", ["unwatched_length", "down_diff_over_E_sim",
+                               "down_diff_over_E_exact", "leading_order_phase_sq", "power"], rows)
+    return rows
+
+
+def hide_round():
+    """E6: the simulator tries to hide rendering on demand.
+
+    Policy: keep the stretch coarse only while nothing within 200 cells of it
+    is above amplitude theta. The observer answers with probes of any
+    amplitude and picks the one that detects best. Background waves fill the
+    world at a set rms; they trigger refinement and add noise at detectors.
+    Saving = fraction of the stretch's compute the simulator skipped.
+    """
+    c, L, k0 = 4, 1152, 0.1
+    region = w.LazyRegion(LO, L, c)
+    steps, d_down = _steps(region)
+    thetas = [0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0]
+    amps = [0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
+    backgrounds = [0.0, 0.003, 0.03, 0.3]
+    full_saving = region.updates_saved_per_step() / (L + 1)
+    rows = []
+    for bg in backgrounds:
+        bp, bn = w.background_field(N_RING, bg, DT_RING, seed=4)
+        # every (theta, amp) pair as one batch; plus background-only rows
+        cases = [(th, A) for th in thetas for A in amps]
+        P, Nn, Q, Mm = [], [], [], []
+        for th, A in cases:
+            up, now = w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, A)
+            P.append(up + bp); Nn.append(now + bn)
+        for th in thetas:
+            Q.append(bp); Mm.append(bn)
+        tr_a, frac_a = [], []
+        # adaptive policy differs per theta: run one batch per theta
+        res = {}
+        for th in thetas:
+            sel = [i for i, (t2, _) in enumerate(cases) if t2 == th]
+            rows_p = np.array([P[i] for i in sel] + [bp])
+            rows_n = np.array([Nn[i] for i in sel] + [bn])
+            tr, fr = w.simulate(rows_p, rows_n, region, steps, DT_RING, "adaptive",
+                                theta=th, detectors=(d_down,))
+            res[th] = (tr[d_down], fr, sel)
+        fine_rows_p = np.array([w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, A)[0] for A in amps])
+        fine_rows_n = np.array([w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, A)[1] for A in amps])
+        trf, _ = w.simulate(fine_rows_p, fine_rows_n, region, steps, DT_RING, "fine", detectors=(d_down,))
+        probe_fine = trf[d_down]
+        noise = np.hypot(NOISE, bg)
+        for th in thetas:
+            tr, fr, sel = res[th]
+            bg_only = tr[-1]
+            best = 0.0
+            for r_i, i in enumerate(sel):
+                A = cases[i][1]
+                a_i = amps.index(A)
+                probe_seen = tr[r_i] - bg_only      # observer averages the background away
+                win = _window(probe_fine[a_i])
+                diff2 = float(np.sum(((probe_seen - probe_fine[a_i]) ** 2)[win]))
+                best = max(best, _power(diff2, int(win.sum()), noise=noise))
+            saving = float(fr[-1]) * full_saving   # quiet-world saving (background only)
+            rows.append([bg, th, saving, best])
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4.2), sharex=True)
+    for bg in backgrounds:
+        sub = [r for r in rows if r[0] == bg]
+        lbl = f"background rms {bg:g}"
+        ax[0].plot([r[1] for r in sub], [r[2] for r in sub], "o-", ms=4, label=lbl)
+        ax[1].plot([r[1] for r in sub], [r[3] for r in sub], "o-", ms=4, label=lbl)
+    for a_ in ax:
+        a_.set_xscale("log")
+        a_.set_xlabel("simulator's refine threshold (probe peak = 1, detector noise = 0.05)")
+    ax[0].set_ylabel("fraction of the stretch's compute skipped")
+    ax[0].set_title("What the simulator saves")
+    ax[1].set_ylabel("best observer's detection chance")
+    ax[1].set_title("Whether it gets caught")
+    ax[1].axhline(0.05, color="grey", lw=0.8, ls=":")
+    ax[0].legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(OUT / "hide_round.png", dpi=140)
+    plt.close(fig)
+    _write("hide_round.csv", ["background_rms", "theta", "compute_saved_fraction",
+                              "best_detection_power"], rows)
     return rows
 
 
@@ -158,7 +296,7 @@ def cost_to_hide():
 
 
 def main():
-    for fn in (grid_dial, controls, timestep_dial, lazy_dial, cost_to_hide):
+    for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, hide_round, cost_to_hide):
         rows = fn()
         print(f"== {fn.__name__}")
         for r in rows[:40]:

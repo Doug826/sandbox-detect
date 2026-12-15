@@ -79,73 +79,185 @@ def _laplacian(u, a):
     ) / a**2
 
 
-class LazyRing:
-    """1D wave on a ring where an unwatched stretch is stored at low detail.
+# ---------------------------------------------------------------------------
+# Rendering on demand: a 1D ring where an unwatched stretch is kept coarse.
+# ---------------------------------------------------------------------------
 
-    The fine grid is this world's real physics. The shortcut: inside the
-    stretch [lo, hi) the simulator keeps only every `coarsen`-th point,
-    evolves those on a coarse grid, and fills the rest by straight-line
-    interpolation, unless an observer is watching that stretch.
-    coarsen = 1 means no shortcut.
+class LazyRegion:
+    """Geometry of the unwatched stretch: points lo .. lo+L, keep 1 in c.
+
+    L must be a multiple of c so the kept points land on both ends.
     """
 
-    def __init__(self, n=4096, dt=0.5, lo=1200, hi=2400, coarsen=1):
-        self.n, self.dt, self.lo, self.hi, self.coarsen = n, dt, lo, hi, coarsen
+    def __init__(self, lo, L, c):
+        if L % c:
+            raise ValueError("L must be a multiple of c")
+        self.lo, self.L, self.c = lo, L, c
+        self.hi = lo + L + 1                       # region is [lo, hi)
+        self.kept = np.arange(lo, self.hi, c)
+        self.inner = self.kept[1:-1]
+        idx = np.arange(lo, self.hi)
+        left = np.minimum((idx - lo) // c, len(self.kept) - 2)
+        self.idx = idx
+        self.left = self.kept[left]
+        self.right = self.kept[left + 1]
+        self.wgt = (idx - self.left) / c
 
-    def _omega(self, k):
-        return (2 / self.dt) * np.arcsin(np.clip(np.abs(np.sin(k / 2)) * self.dt, -1, 1))
+    def project(self, u, rows=None):
+        """Overwrite non-kept points by straight-line interpolation (in place)."""
+        if self.c == 1:
+            return
+        if rows is None:
+            u[..., self.idx] = (1 - self.wgt) * u[..., self.left] + self.wgt * u[..., self.right]
+        elif rows.any():
+            sub = u[rows]
+            sub[:, self.idx] = (1 - self.wgt) * sub[:, self.left] + self.wgt * sub[:, self.right]
+            u[rows] = sub
 
-    def _packet(self, k0, width, centre):
-        x = np.arange(self.n)
-        g = np.exp(-0.5 * ((x - centre) / width) ** 2) * np.exp(1j * k0 * x)
-        spec = np.fft.fft(g)
-        k = 2 * np.pi * np.fft.fftfreq(self.n)
-        w = self._omega(k) * np.sign(k)
-        now = np.fft.ifft(spec).real
-        before = np.fft.ifft(spec * np.exp(1j * w * self.dt)).real  # right-moving
-        return before, now
-
-    def _kept(self):
-        idx = np.arange(self.lo, self.hi)
-        kept = idx[:: self.coarsen]
-        if kept[-1] != idx[-1]:
-            kept = np.append(kept, idx[-1])
-        return idx, kept
-
-    def _project(self, u):
-        idx, kept = self._kept()
-        u[idx] = np.interp(idx, kept, u[kept])
-
-    def run(self, k0, watched, width=60.0, start=600, detector=3000, steps=6400):
-        """Send a wave packet through the stretch; return the detector trace."""
-        u_prev, u = self._packet(k0, width, start)
-        trace = np.empty(steps)
-        lazy = (not watched) and self.coarsen > 1
-        if lazy:
-            c = self.coarsen
-            _, kept = self._kept()
-            inner = kept[(kept - c >= self.lo) & (kept + c < self.hi)]
-            self._project(u_prev)
-            self._project(u)
-        for t in range(steps):
-            lap = np.roll(u, 1) + np.roll(u, -1) - 2 * u
-            if lazy:
-                # kept points evolve with the coarse-grid Laplacian
-                lap[inner] = (u[inner - c] + u[inner + c] - 2 * u[inner]) / c**2
-            u_next = 2 * u - u_prev + self.dt**2 * lap
-            if lazy:
-                self._project(u_next)
-            u_prev, u = u, u_next
-            trace[t] = u[detector]
-        return trace
+    def updates_saved_per_step(self):
+        return (self.L + 1) - len(self.kept)
 
 
-def lazy_phase_shift(k0, coarsen, length, dt=0.5):
-    """Predicted extra phase picked up crossing an unwatched stretch.
+def wave_packet(n, k0, width, centre, dt, amp=1.0, direction=+1):
+    """Right- (or left-) moving packet on the fine ring: returns (u_prev, u)."""
+    x = np.arange(n)
+    env = amp * np.exp(-0.5 * ((x - centre) / width) ** 2)
+    spec = np.fft.fft(env * np.exp(1j * k0 * x))
+    k = 2 * np.pi * np.fft.fftfreq(n)
+    spec[k <= 0] = 0                               # one direction only
+    om = (2 / dt) * np.arcsin(np.clip(np.abs(np.sin(k / 2)) * dt, -1, 1))
+    now = np.fft.ifft(spec).real
+    before = np.fft.ifft(spec * np.exp(1j * direction * om * dt)).real
+    return before * 2, now * 2                     # factor 2: real part of one-sided spectrum
 
-    A wave of fixed frequency has a slightly different wavenumber on the
-    coarse grid. Phase shift = length * (k_coarse - k_fine).
+
+def background_field(n, rms, dt, seed, kmin=0.03, kmax=0.4):
+    """Random waves moving both ways, band-limited, with the given rms."""
+    rng = np.random.default_rng(seed)
+    k = 2 * np.pi * np.fft.fftfreq(n)
+    band = (k > kmin) & (k < kmax)
+    om = (2 / dt) * np.arcsin(np.clip(np.abs(np.sin(k / 2)) * dt, -1, 1))
+    prev = np.zeros(n)
+    now = np.zeros(n)
+    for direction in (+1, -1):
+        spec = np.zeros(n, complex)
+        spec[band] = rng.standard_normal(band.sum()) + 1j * rng.standard_normal(band.sum())
+        now += np.fft.ifft(spec).real
+        prev += np.fft.ifft(spec * np.exp(1j * direction * om * dt)).real
+    scale = rms / now.std() if rms > 0 else 0.0
+    return prev * scale, now * scale
+
+
+def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
+             buffer=200, detectors=()):
+    """Leapfrog wave equation on the ring, batched over rows.
+
+    policy:
+      "fine"     - no shortcut (also what a watched region gets)
+      "lazy"     - region always kept coarse
+      "adaptive" - region coarse only while everything within `buffer` cells
+                   of it stays below amplitude theta
+    Returns traces at each detector (rows x steps) and the fraction of steps
+    each row spent coarse.
     """
-    s = np.sin(k0 / 2) * dt                       # fine grid: sin(w dt/2)
-    k_coarse = (2.0 / coarsen) * np.arcsin(np.clip(coarsen * s / dt, -1, 1))
-    return length * (k_coarse - k0)
+    u_prev = np.atleast_2d(np.array(u_prev, float))
+    u = np.atleast_2d(np.array(u, float))
+    rows_n = u.shape[0]
+    traces = {d: np.empty((rows_n, steps)) for d in detectors}
+    coarse_steps = np.zeros(rows_n)
+    lo_b, hi_b = region.lo - buffer, region.hi + buffer
+    c, inner = region.c, region.inner
+    was_coarse = np.zeros(rows_n, bool)
+    for t in range(steps):
+        if policy == "fine" or c == 1:
+            coarse = np.zeros(rows_n, bool)
+        elif policy == "lazy":
+            coarse = np.ones(rows_n, bool)
+        else:
+            coarse = np.abs(u[:, lo_b:hi_b]).max(axis=1) <= theta
+        newly = coarse & ~was_coarse
+        if newly.any():                            # drop detail on switching to coarse
+            region.project(u, newly)
+            region.project(u_prev, newly)
+        lap = np.roll(u, 1, 1) + np.roll(u, -1, 1) - 2 * u
+        if coarse.any():
+            cu = u[coarse]
+            lc = lap[coarse]
+            lc[:, inner] = (cu[:, inner - c] + cu[:, inner + c] - 2 * cu[:, inner]) / c**2
+            lap[coarse] = lc
+        u_next = 2 * u - u_prev + dt**2 * lap
+        region.project(u_next, coarse)
+        u_prev, u = u, u_next
+        coarse_steps += coarse
+        was_coarse = coarse
+        for d in detectors:
+            traces[d][:, t] = u[:, d]
+    return traces, coarse_steps / steps
+
+
+def lazy_transfer(omega, region, dt):
+    """Exact transmission T and reflection R of the coarse stretch at frequency omega.
+
+    Derived from the update rule itself: fine chain outside, coarse chain on
+    the kept points, and the two edge points whose Laplacian mixes one real
+    neighbour with one interpolated neighbour. Phases are referenced to lo:
+    left of the region U = exp(ik(j-lo)) + R exp(-ik(j-lo)), right of it
+    U = T exp(ik(j-lo)). In the unshortcut world T = 1 and R = 0.
+    """
+    c, L = region.c, region.L
+    lam = (4 / dt**2) * np.sin(omega * dt / 2) ** 2
+    k = 2 * np.arcsin(np.sqrt(lam) / 2)
+    q = (2 / c) * np.arcsin(np.complex128(c * np.sqrt(lam) / 2))
+    if q.imag < 0:
+        q = -q
+    e = np.exp
+    # unknowns: R, A, B, T ; interior U(x) = A e^{iqx} + B e^{-iq(x-L)}, x = j - lo
+    M = np.zeros((4, 4), complex)
+    rhs = np.zeros(4, complex)
+    # continuity at lo: 1 + R = A + B e^{iqL}
+    M[0] = [1, -1, -e(1j * q * L), 0]; rhs[0] = -1
+    # continuity at hi-1: A e^{iqL} + B = T e^{ikL}
+    M[1] = [0, e(1j * q * L), 1, -e(1j * k * L)]
+    # update rule at lo: U[lo-1] - U[lo] + (U[lo+c] - U[lo])/c + lam U[lo] = 0
+    a0 = -1 - 1 / c + lam
+    M[2] = [e(1j * k) + a0, e(1j * q * c) / c, e(-1j * q * (c - L)) / c, 0]
+    rhs[2] = -(e(-1j * k) + a0)
+    # update rule at hi-1: U[h+1] - U[h] + (U[h-c] - U[h])/c + lam U[h] = 0
+    M[3] = [0, e(1j * q * (L - c)) / c, e(1j * q * c) / c,
+            e(1j * k * (L + 1)) + a0 * e(1j * k * L)]
+    R, A, B, T = np.linalg.solve(M, rhs)
+    return T, R
+
+
+def predict_lazy_traces(base_down, base_up, region, d_up, dt):
+    """Apply T and R to watched-run detector traces (no time stepping)."""
+    nt = base_down.shape[-1]
+    om = -2 * np.pi * np.fft.fftfreq(nt, d=dt)     # physical omega of each bin
+    Fd = np.fft.fft(base_down)
+    Fu = np.fft.fft(base_up)
+    Hd = np.ones(nt, complex)
+    Hu = np.zeros(nt, complex)
+    om_max = (2 / dt) * np.arcsin(min(1.0, dt))    # fine-grid cut-off
+    for i, w in enumerate(om):
+        if w == 0 or abs(w) >= om_max:
+            continue
+        T, R = lazy_transfer(abs(w), region, dt)
+        k = 2 * np.arcsin(np.sqrt((4 / dt**2) * np.sin(abs(w) * dt / 2) ** 2) / 2)
+        Hr = R * np.exp(-2j * k * (d_up - region.lo))
+        Hd[i] = T if w > 0 else np.conj(T)
+        Hu[i] = Hr if w > 0 else np.conj(Hr)
+    return np.fft.ifft(Fd * Hd).real, np.fft.ifft(Fu * Hu).real
+
+
+def lazy_phase_leading(k, c, L):
+    """Leading-order delay phase of a long wave crossing the coarse stretch.
+
+    Two terms:
+      bulk  L k^3 (c^2 - 1) / 24  - the coarse chain is slower, and this
+                                     builds up with distance travelled
+      edge  -k (c - 1) / 2        - a fixed early arrival of (c-1)/2 cells from
+                                     the two edges, the same at any length
+    The bulk term is a series expansion. The edge term was identified from
+    the exact solver (lazy_transfer) and checked against it, not derived.
+    """
+    return L * k**3 * (c**2 - 1) / 24 - k * (c - 1) / 2
