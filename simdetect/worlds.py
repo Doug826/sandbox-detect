@@ -89,7 +89,14 @@ class LazyRegion:
     L must be a multiple of c so the kept points land on both ends.
     """
 
-    def __init__(self, lo, L, c):
+    def __init__(self, lo, L, c, edges="linear"):
+        if edges not in ("linear", "patched"):
+            raise ValueError(edges)
+        self.edges = edges
+        # linear: the edge point's stencil uses one interpolated neighbour, which
+        # over-weights the second derivative by (1 + c) / 2.
+        # patched: proper uneven-spacing second difference, scale 2 / (1 + c).
+        self.edge_scale = 1.0 if edges == "linear" else 2.0 / (1 + c)
         if L % c:
             raise ValueError("L must be a multiple of c")
         self.lo, self.L, self.c = lo, L, c
@@ -128,7 +135,7 @@ def wave_packet(n, k0, width, centre, dt, amp=1.0, direction=+1):
     om = (2 / dt) * np.arcsin(np.clip(np.abs(np.sin(k / 2)) * dt, -1, 1))
     now = np.fft.ifft(spec).real
     before = np.fft.ifft(spec * np.exp(1j * direction * om * dt)).real
-    return before * 2, now * 2                     # factor 2: real part of one-sided spectrum
+    return before, now                             # peak of |u| is amp
 
 
 def background_field(n, rms, dt, seed, kmin=0.03, kmax=0.4):
@@ -157,6 +164,8 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
       "lazy"     - region always kept coarse
       "adaptive" - region coarse only while everything within `buffer` cells
                    of it stays below amplitude theta
+      "incoming" - refine only when a wave above theta is arriving in the
+                   buffers; go coarse again once buffers and region are quiet
     Returns traces at each detector (rows x steps) and the fraction of steps
     each row spent coarse.
     """
@@ -173,8 +182,13 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
             coarse = np.zeros(rows_n, bool)
         elif policy == "lazy":
             coarse = np.ones(rows_n, bool)
-        else:
+        elif policy == "adaptive":
             coarse = np.abs(u[:, lo_b:hi_b]).max(axis=1) <= theta
+        else:
+            mb = np.maximum(np.abs(u[:, lo_b:region.lo]).max(axis=1),
+                            np.abs(u[:, region.hi:hi_b]).max(axis=1))
+            mr = np.abs(u[:, region.lo:region.hi]).max(axis=1)
+            coarse = np.where(was_coarse, mb <= theta, (mb <= theta) & (mr <= theta))
         newly = coarse & ~was_coarse
         if newly.any():                            # drop detail on switching to coarse
             region.project(u, newly)
@@ -184,6 +198,9 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
             cu = u[coarse]
             lc = lap[coarse]
             lc[:, inner] = (cu[:, inner - c] + cu[:, inner + c] - 2 * cu[:, inner]) / c**2
+            if region.edge_scale != 1.0:
+                for e_ in (region.lo, region.hi - 1):
+                    lc[:, e_] *= region.edge_scale
             lap[coarse] = lc
         u_next = 2 * u - u_prev + dt**2 * lap
         region.project(u_next, coarse)
@@ -218,13 +235,14 @@ def lazy_transfer(omega, region, dt):
     M[0] = [1, -1, -e(1j * q * L), 0]; rhs[0] = -1
     # continuity at hi-1: A e^{iqL} + B = T e^{ikL}
     M[1] = [0, e(1j * q * L), 1, -e(1j * k * L)]
-    # update rule at lo: U[lo-1] - U[lo] + (U[lo+c] - U[lo])/c + lam U[lo] = 0
-    a0 = -1 - 1 / c + lam
-    M[2] = [e(1j * k) + a0, e(1j * q * c) / c, e(-1j * q * (c - L)) / c, 0]
-    rhs[2] = -(e(-1j * k) + a0)
-    # update rule at hi-1: U[h+1] - U[h] + (U[h-c] - U[h])/c + lam U[h] = 0
-    M[3] = [0, e(1j * q * (L - c)) / c, e(1j * q * c) / c,
-            e(1j * k * (L + 1)) + a0 * e(1j * k * L)]
+    # update rule at lo: s [U[lo-1] - U[lo] + (U[lo+c] - U[lo])/c] + lam U[lo] = 0
+    sc = region.edge_scale
+    a0 = sc * (-1 - 1 / c) + lam
+    M[2] = [sc * e(1j * k) + a0, sc * e(1j * q * c) / c, sc * e(-1j * q * (c - L)) / c, 0]
+    rhs[2] = -(sc * e(-1j * k) + a0)
+    # update rule at hi-1: s [U[h+1] - U[h] + (U[h-c] - U[h])/c] + lam U[h] = 0
+    M[3] = [0, sc * e(1j * q * (L - c)) / c, sc * e(1j * q * c) / c,
+            sc * e(1j * k * (L + 1)) + a0 * e(1j * k * L)]
     R, A, B, T = np.linalg.solve(M, rhs)
     return T, R
 
@@ -249,7 +267,7 @@ def predict_lazy_traces(base_down, base_up, region, d_up, dt):
     return np.fft.ifft(Fd * Hd).real, np.fft.ifft(Fu * Hu).real
 
 
-def lazy_phase_leading(k, c, L):
+def lazy_phase_leading(k, c, L, edges="linear"):
     """Leading-order delay phase of a long wave crossing the coarse stretch.
 
     Two terms:
@@ -259,5 +277,7 @@ def lazy_phase_leading(k, c, L):
                                      the two edges, the same at any length
     The bulk term is a series expansion. The edge term was identified from
     the exact solver (lazy_transfer) and checked against it, not derived.
+    With patched edges the edge term vanishes (also checked, not derived).
     """
-    return L * k**3 * (c**2 - 1) / 24 - k * (c - 1) / 2
+    bulk = L * k**3 * (c**2 - 1) / 24
+    return bulk if edges == "patched" else bulk - k * (c - 1) / 2

@@ -44,15 +44,34 @@ length (`lazy_length.csv`): at short lengths the two terms cancel. For long path
 wins and the error energy grows as L^2. The echo off the edges is the stronger tell for long
 waves; in an unshortcut world there is no echo at all.
 
-**Hiding round (E6).** The simulator keeps the stretch coarse only while nothing above a
-threshold is near it. Observers answer with probes of any strength (`hide_round.png`).
+**Patched edges.** The (c-1)/2 offset comes entirely from the edge points' stencil, which
+over-weights the second derivative by (1+c)/2. Rescaling it by 2/(1+c) (a proper uneven-spacing
+second difference) removes the offset exactly and cuts the echo 10-100x, leaving only the bulk
+slowdown. Simulation and exact theory agree to about 1e-9 for both versions.
 
-- In a quiet world, a threshold below about 0.01 of a full probe (5x under detector noise)
-  stays hidden and still skips 75% of the stretch's compute.
-- Background waves trigger refinement. Once the background is near the threshold, the savings
-  vanish. A threshold set above the background is caught.
-- So rendering on demand can save compute and stay hidden only in a world whose background
-  activity sits below what its own observers can measure.
+**Hiding round (E6, `hide_round.png`, `hide_round.csv`, `hide_theory.csv`).** The simulator
+keeps the stretch coarse only while nothing near it is above a threshold. Four simulators:
+two triggers (any activity near the stretch; only waves arriving in the buffers) times two
+edge stencils. Observers send probes at 30, 60 and 90% of the threshold and at full strength,
+at three wavelengths, and watch both the wave that crosses and the echo. Background waves fill
+the world (rms 0 to 0.3, three random seeds); they trigger refinement and add noise at the
+detectors. Detector noise is 0.05 per sample; a full probe peaks at 1.
+
+- Theory (green line): a probe just under the threshold is coarse-rendered, so the exact
+  transfer function predicts the largest threshold that stays hidden: about 0.02, flat until
+  the background noise starts to matter. Savings need the background's peak near the stretch
+  (4.8 x its rms over a run) to sit below the threshold.
+- Measured: with no background every simulator stays hidden up to a threshold of 0.006-0.011
+  and skips 75% of the stretch's compute. With background rms 0.001, only the patched-edge
+  simulators still manage it (at one or two thresholds). At 0.003 and above, nothing does:
+  thresholds low enough to stay hidden never get to go coarse, and higher ones are caught.
+- Measured hiding is worse than the theory line, by up to about 2x in threshold. The cause:
+  the coarse stretch distorts a probe just under the threshold, the distorted wave leaves the
+  stretch above the threshold, and that forces a switch to full detail mid-crossing, which
+  leaves a bigger error than staying coarse. Triggering only on incoming waves does not fix
+  this, because the trigger cannot tell an outgoing distorted wave from an incoming one.
+- So in this toy, rendering on demand pays off without being caught only when background
+  activity is about 50 times below single-sample detector noise.
 
 **Cost to hide a grid (cost_to_hide.csv).** In this 2D world, staying hidden from instruments
 ten times better costs roughly 30 times more compute.
@@ -63,7 +82,10 @@ ten times better costs roughly 30 times more compute.
     python -m pytest -q
     python -m simdetect.experiments
 
-Tables and figures land in `results/`. The full run takes about three minutes.
+Tables and figures land in `results/`. The full run takes about 25 minutes on two cores,
+almost all of it the hiding round. The ring simulation runs in C (`csrc/ring.c`, compiled
+automatically with gcc on first use); a numpy version in `worlds.simulate` is kept and tested
+to agree with it.
 
 ## Layout
 
@@ -76,8 +98,8 @@ Tables and figures land in `results/`. The full run takes about three minutes.
 
 - Grid and time-step results are, by design, a check of observers against known numerical-analysis theory. The observers match it; nothing new is claimed there.
 - Grid sweeps use the dispersion relation, not a field simulation per trial. A test confirms the two agree for single modes.
-- The hiding round uses one background realisation, a coarse grid of thresholds, and treats background at the detector as extra noise. Its saving is measured in a probe-free run.
-- The edge term in the phase formula is empirical (checked against the exact solver), and it comes from linear interpolation at the edges; a better edge stencil would change it.
+- The hiding round uses three background seeds and 14 thresholds, treats background at the detectors as extra noise, and measures saving in a probe-free run. 'Caught' means any seed gave a detection chance above 5%.
+- The edge term in the phase formula, and its disappearance with patched edges, were found with the exact solver and checked against it, not derived by hand.
 - Rendering on demand is tested in 1D only.
 - The observer sits outside the physics and gets clean readouts plus Gaussian noise. Thresholds scale with the noise level chosen.
 - A real anisotropic medium whose direction dependence grows with wavenumber squared would be called a grid by these tests. That is an identifiability limit, not a bug.

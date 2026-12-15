@@ -71,3 +71,23 @@ def test_two_term_phase_formula_matches_exact_solver():
         om = 4 * np.arcsin(np.sin(k / 2) * 0.5)
         T, _ = w.lazy_transfer(om, w.LazyRegion(1600, L, c), 0.5)
         assert abs(np.angle(T) - w.lazy_phase_leading(k, c, L)) < 0.05 * abs(w.lazy_phase_leading(k, c, L)) + 1e-4
+
+
+def test_c_kernel_matches_numpy():
+    from simdetect import fast
+    for edges in ("linear", "patched"):
+        reg = w.LazyRegion(1600, 288, 4, edges)
+        up, now = w.wave_packet(8192, 0.1, 120, 600, 0.5)
+        bp, bn = w.background_field(8192, 0.02, 0.5, seed=1)
+        for pol, th in [("fine", None), ("lazy", None), ("adaptive", 0.05), ("incoming", 0.05)]:
+            a, fa = w.simulate(up + bp, now + bn, reg, 2500, 0.5, pol, theta=th, detectors=(1200, 2500))
+            b, fb = fast.simulate(up + bp, now + bn, reg, 2500, 0.5, pol, theta=th, detectors=(1200, 2500))
+            for d in (1200, 2500):
+                assert np.allclose(a[d], b[d], atol=1e-10)
+            assert abs(fa[0] - fb[0]) < 1e-12
+
+
+def test_packet_peak_equals_amplitude():
+    for k0 in (0.05, 0.1, 0.2):
+        _, now = w.wave_packet(8192, k0, 120, 600, 0.5, amp=0.3)
+        assert abs(np.abs(now).max() - 0.3) < 0.01
