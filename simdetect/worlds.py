@@ -174,7 +174,9 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
     rows_n = u.shape[0]
     traces = {d: np.empty((rows_n, steps)) for d in detectors}
     coarse_steps = np.zeros(rows_n)
-    lo_b, hi_b = region.lo - buffer, region.hi + buffer
+    n_ring = u.shape[1]
+    zone = np.arange(region.lo - buffer, region.hi + buffer) % n_ring
+    buf = np.r_[np.arange(region.lo - buffer, region.lo), np.arange(region.hi, region.hi + buffer)] % n_ring
     c, inner = region.c, region.inner
     was_coarse = np.zeros(rows_n, bool)
     for t in range(steps):
@@ -183,10 +185,9 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
         elif policy == "lazy":
             coarse = np.ones(rows_n, bool)
         elif policy == "adaptive":
-            coarse = np.abs(u[:, lo_b:hi_b]).max(axis=1) <= theta
+            coarse = np.abs(u[:, zone]).max(axis=1) <= theta
         else:
-            mb = np.maximum(np.abs(u[:, lo_b:region.lo]).max(axis=1),
-                            np.abs(u[:, region.hi:hi_b]).max(axis=1))
+            mb = np.abs(u[:, buf]).max(axis=1)
             mr = np.abs(u[:, region.lo:region.hi]).max(axis=1)
             coarse = np.where(was_coarse, mb <= theta, (mb <= theta) & (mr <= theta))
         newly = coarse & ~was_coarse

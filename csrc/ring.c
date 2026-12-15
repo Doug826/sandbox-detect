@@ -18,7 +18,8 @@ static void project(double *u, int lo, int hi, int c) {
 void ring_sim(double *u_prev, double *u, int n, int steps, double dt,
               int lo, int hi, int c, int policy, double theta, int buffer,
               double edge_scale, const int *dets, int ndet,
-              double *traces, double *coarse_frac) {
+              double *traces, double *coarse_frac,
+              const signed char *sched_in, signed char *sched_out) {
     double *un = malloc(sizeof(double) * n);
     double dt2 = dt * dt;
     int was = 0, ncoarse = 0;
@@ -37,7 +38,10 @@ void ring_sim(double *u_prev, double *u, int n, int steps, double dt,
             for (int j = lo; j < hi; j++) { double a = fabs(u[j]); if (a > mr) mr = a; }
             if (was) coarse = (mb <= theta);
             else coarse = (mb <= theta && mr <= theta);
+        } else if (c > 1 && policy == 4) {
+            coarse = sched_in[t] != 0;
         }
+        if (sched_out) sched_out[t] = (signed char)coarse;
         if (coarse && !was) { project(u, lo, hi, c); project(u_prev, lo, hi, c); }
         for (int j = 0; j < n; j++) {
             int jl = j == 0 ? n - 1 : j - 1, jr = j == n - 1 ? 0 : j + 1;

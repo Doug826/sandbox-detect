@@ -3,78 +3,100 @@
 Toy universes with adjustable simulator shortcuts, and observers inside them.
 The question: how cheap can a simulated world get before something inside can tell?
 
-This is a first version. It makes no claim about the real universe.
+This is a toy. It makes no claim about the real universe.
 
 ## What is in it
 
-One world: a massless wave field (speed 1). Three shortcut dials:
-
-| Dial | Shortcut | What an inside observer could notice |
+| Dial | Shortcut | What an inside observer can notice |
 | --- | --- | --- |
-| Grid spacing `a` | Space is a square grid | Wave speed depends on direction (fourfold pattern) and on wavelength |
-| Time step `dt` | Time advances in steps | Wave speed depends on wavelength, not direction |
-| Rendering on demand `c` | An unwatched stretch keeps 1 point in `c` | A wave crossing the stretch, or echoing off it, differs depending on whether the stretch was watched |
+| Grid spacing `a` (2D wave world) | Space is a square grid (5-point stencil) | Wave speed depends on direction (fourfold pattern) and on wavelength |
+| Time step `dt` (2D wave world) | Time advances in leapfrog steps | Wave speed depends on wavelength, not direction |
+| Low detail `c` (1D ring) | A stretch keeps 1 point in `c`, rest filled by straight lines | A wave crossing the stretch, and echoes off its edges, differ from the full-detail world |
 
-Observers have no reference world. They launch waves, time them with noisy
-instruments, and test nulls an unsimulated continuum would satisfy: speed
-independent of direction, speed independent of wavelength, and results
-independent of whether a region was being watched.
+Observers have no reference world. In the 2D world they time waves with noisy instruments
+and test nulls an unsimulated continuum would satisfy (speed independent of direction and of
+wavelength). On the ring they compare runs with the stretch watched (full detail) and
+unwatched. Control worlds check false alarms: an exact continuum, and an "odd but exact"
+world whose wave speed really does depend on direction, with no grid behind it.
 
-Control worlds check for false alarms: an exact continuum, and an "odd but
-exact" world whose wave speed really does depend on direction, with no grid behind it.
+## Results
 
-## Results so far
+**Grid and time step (E1-E3, `grid_dial.png`).** Observers detect a square grid through the
+fourfold direction pattern at the rate numerical-analysis theory predicts, within Monte Carlo
+error (largest gap 0.04 in detection rate, 400 trials), and all budgets collapse onto one
+curve. The wavelength test is more sensitive than the direction test: it reaches 50% at a
+1.6x finer grid. A time step shows up only as wavelength dependence. Controls (`controls.csv`):
+in an exact continuum the direction and wavelength tests fire 1.2% and 0.95% of the time
+(alpha 0.01), and the combined grid-like call 0.05%. The odd-but-exact world is flagged as
+direction-dependent every time but called grid-like only 0.85% of the time. This part shows
+the observers are calibrated; it is not new.
 
-**Grid and time step (E1-E3).** Observers detect a square grid through a fourfold direction
-pattern in wave speed, at exactly the rate numerical-analysis theory predicts, and all budgets
-collapse onto one curve. A time step shows up only as wavelength dependence. Control worlds:
-about 1% false alarms in an exact continuum, and an odd-but-exact anisotropic world is flagged
-as anisotropic but not as a grid. Nothing new here; it shows the observers are calibrated.
-
-**Rendering on demand (E4, E5).** An exact frequency-domain calculation of the stretch's
-transmission and reflection, derived from the update rule, matches the simulation to 3-4
-significant figures (`lazy_dial.png`). For long waves, the delay phase is
+**Low-detail stretch: exact theory (E4, E5, `lazy_dial.png`, `lazy_length.csv`).** An exact
+frequency-domain calculation of the stretch's transmission and reflection, derived from the
+update rule (`worlds.lazy_transfer`), matches simulation to 3-4 significant figures wherever
+the coarse chain resolves the packet. Where it does not (c >= 8 at wavelength <= 63 cells) the
+gap is up to 13%, probably from slow components arriving after the trace ends (not confirmed).
+For long waves the delay phase is
 
     phase = L k^3 (c^2 - 1) / 24  -  k (c - 1) / 2
 
-The first term is the coarse stretch being slower, building up with distance. The second is a
-fixed early arrival of (c-1)/2 cells from the two edges, identified from the exact solver and
-checked to 1.5%, not derived. The edge term explains why the error is not monotonic in path
-length (`lazy_length.csv`): at short lengths the two terms cancel. For long paths the bulk term
-wins and the error energy grows as L^2. The echo off the edges is the stronger tell for long
-waves; in an unshortcut world there is no echo at all.
+The first term is the coarse chain being slower; it builds up with distance. The second is a
+fixed early arrival from the two edges, found with the exact solver and matching it to 1.5%.
+It is consistent with each linear-interpolation edge acting as a point-mass defect of
+(c-1)/2 (a derivation sketched by the independent reviewer, not written up here). The two
+terms cancel at short lengths, so the error is not monotonic in length; for long stretches it
+heads towards L^2 (6.2x per doubling at the longest length tested). Echoes off the edges are
+the stronger tell for long waves; with no shortcut there is no echo at all.
 
-**Patched edges.** The (c-1)/2 offset comes entirely from the edge points' stencil, which
-over-weights the second derivative by (1+c)/2. Rescaling it by 2/(1+c) (a proper uneven-spacing
-second difference) removes the offset exactly and cuts the echo 10-100x, leaving only the bulk
-slowdown. Simulation and exact theory agree to about 1e-9 for both versions.
+**Patched edges.** Rescaling the edge stencil by 2/(1+c) (a proper uneven-spacing second
+difference) removes the O(k) edge term; a small higher-order residual remains at large c.
+At wavelength 126 cells it cuts echo energy 660x at c = 2, 240x at c = 4 and 18x at c = 16.
+It also makes the crossing wave worse for long waves (7.5x more error energy at c = 2, 10x at
+c = 4, 1.5x at c = 16, same wavelength), because the linear edges' offset was partly
+cancelling the bulk delay. Simulation and
+exact theory agree to about 1e-9 for patched edges and to 1e-5 to 1e-3 for linear edges.
 
 **Hiding round (E6, `hide_round.png`, `hide_round.csv`, `hide_theory.csv`).** The simulator
-keeps the stretch coarse only while nothing near it is above a threshold. Four simulators:
-two triggers (any activity near the stretch; only waves arriving in the buffers) times two
-edge stencils. Observers send probes at 30, 60 and 90% of the threshold and at full strength,
-at three wavelengths, and watch both the wave that crosses and the echo. Background waves fill
-the world (rms 0 to 0.3, three random seeds); they trigger refinement and add noise at the
-detectors. Detector noise is 0.05 per sample; a full probe peaks at 1.
+keeps the stretch coarse only while nothing within 200 cells of it is above a threshold.
+Because the observer's detectors sit outside that zone, this is "render on activity", not
+"render on observation". The observer sends probes at 30, 60 and 90% of the threshold at three
+wavelengths, plus one full-strength probe, and runs a matched filter for the distortion the
+exact theory predicts, on the crossing wave and the echoes from both edges. Background waves
+(band-limited, rms 0 to 0.03, six seeds) trigger refinement and add correlated noise; their
+effect on the filter is measured from 30 background-only runs. Each probe's distortion is
+isolated by replaying the switching history its own run followed (the world is linear given
+that history), so the observer is never handed a background-only comparison run. The whole
+best-of-10-probes procedure has a false-alarm rate of 1% (alpha split across probes). "Caught"
+means it fires in at least half of repeats, averaged over seeds; the theory line uses the same
+criterion. Detector noise is 0.05 per sample, 20 repeats; a full probe peaks at 1.
 
-- Theory (green line): a probe just under the threshold is coarse-rendered, so the exact
-  transfer function predicts the largest threshold that stays hidden: about 0.02, flat until
-  the background noise starts to matter. Savings need the background's peak near the stretch
-  (4.8 x its rms over a run) to sit below the threshold.
-- Measured: with no background every simulator stays hidden up to a threshold of 0.006-0.011
-  and skips 75% of the stretch's compute. With background rms 0.001, only the patched-edge
-  simulators still manage it (at one or two thresholds). At 0.003 and above, nothing does:
-  thresholds low enough to stay hidden never get to go coarse, and higher ones are caught.
-- Measured hiding is worse than the theory line, by up to about 2x in threshold. The cause:
-  the coarse stretch distorts a probe just under the threshold, the distorted wave leaves the
-  stretch above the threshold, and that forces a switch to full detail mid-crossing, which
-  leaves a bigger error than staying coarse. Triggering only on incoming waves does not fix
-  this, because the trigger cannot tell an outgoing distorted wave from an incoming one.
-- So in this toy, rendering on demand pays off without being caught only when background
-  activity is about 50 times below single-sample detector noise.
+- With no background, theory says the always-coarse simulator is caught half the time once its
+  threshold reaches about 0.005. Measured: hidden up to 0.0057 (caught 48% there, linear edges)
+  or 0.0027 (patched), skipping 75% of the stretch's compute when quiet and about 69% with
+  probes passing through.
+- Savings need the background's peak near the stretch (5.0x its rms over a run) to sit below
+  the threshold. The two lines cross near background rms 0.001.
+- Measured: hidden with savings up to background rms 0.003 (at one threshold, caught 40-44% of
+  the time). At 0.01 only one patched-edge point survives, saving 10%. At 0.03 none does.
+- Above the theory line, with background present, some thresholds stay hidden: a probe just
+  under the threshold plus background tips the trigger, so the stretch tends to switch to full
+  detail exactly while the probe crosses. A probe set reaching lower fractions of the threshold
+  would probably close this gap; not tested.
+- With linear edges and no background, a probe at 90% of the threshold can be pushed over it by
+  the coarse stretch's own distortion, forcing a mid-crossing switch. This was the main cause
+  of earlier disagreement; with the matched criterion it shifts detection only at wavelength
+  31 cells.
 
-**Cost to hide a grid (cost_to_hide.csv).** In this 2D world, staying hidden from instruments
-ten times better costs roughly 30 times more compute.
+In this toy, then, rendering on activity can save compute without being caught only while the
+background is faint enough that its peaks stay below roughly a tenth of single-sample detector
+noise. An earlier version of this round used a generic chi-square test on all samples; that
+observer caught the simulator about 7x later in threshold.
+
+**Cost to hide a grid (E7, `cost_to_hide.csv`).** Taking the stronger of the two tests, and a
+5-point stencil: 10x lower instrument noise needs about 31.6x more compute (a^-3, time step
+shrinking with the grid) or 10x more (a^-2, fixed time step). 10x more measurements needs
+about 5.6x (a^-3). An isotropic 9-point stencil would remove the leading direction pattern
+and change these numbers; not tested.
 
 ## Run it
 
@@ -82,24 +104,36 @@ ten times better costs roughly 30 times more compute.
     python -m pytest -q
     python -m simdetect.experiments
 
-Tables and figures land in `results/`. The full run takes about 25 minutes on two cores,
-almost all of it the hiding round. The ring simulation runs in C (`csrc/ring.c`, compiled
-automatically with gcc on first use); a numpy version in `worlds.simulate` is kept and tested
-to agree with it.
+Needs gcc: the ring simulation runs in C (`csrc/ring.c`), compiled on first use. A numpy
+version (`worlds.simulate`) is kept and tested to agree with it, including many switches and
+buffers that wrap the ring. Tables and figures land in `results/`. The full run takes about
+25 minutes on two cores, almost all of it the hiding round.
 
 ## Layout
 
-- `simdetect/worlds.py` - dispersion relations, a full-field grid simulator used to validate them, the rendering-on-demand ring (fixed, lazy and adaptive policies) and its exact transfer function
-- `simdetect/observers.py` - the statistical tests, plus what numerical analysis predicts
-- `simdetect/experiments.py` - the sweeps
-- `tests/` - checks, including that the full grid simulation matches the formula used in sweeps
+- `simdetect/worlds.py` - dispersion relations, a full-field grid simulator that validates
+  them, the ring (fine, always-coarse, render-on-activity, incoming-only and replayed
+  policies), and the exact transfer function
+- `simdetect/fast.py` - the C kernel's Python wrapper
+- `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
+- `simdetect/experiments.py` - all sweeps
+- `tests/` - 13 checks
 
 ## Known limits
 
-- Grid and time-step results are, by design, a check of observers against known numerical-analysis theory. The observers match it; nothing new is claimed there.
-- Grid sweeps use the dispersion relation, not a field simulation per trial. A test confirms the two agree for single modes.
-- The hiding round uses three background seeds and 14 thresholds, treats background at the detectors as extra noise, and measures saving in a probe-free run. 'Caught' means any seed gave a detection chance above 5%.
-- The edge term in the phase formula, and its disappearance with patched edges, were found with the exact solver and checked against it, not derived by hand.
-- Rendering on demand is tested in 1D only.
-- The observer sits outside the physics and gets clean readouts plus Gaussian noise. Thresholds scale with the noise level chosen.
-- A real anisotropic medium whose direction dependence grows with wavenumber squared would be called a grid by these tests. That is an identifiability limit, not a bug.
+- The observer sits outside the physics: perfect point detectors, probes injected as initial
+  conditions.
+- The hiding round's matched filter knows what shortcut to look for. Its probe set is 3
+  fractions of the threshold at 3 wavelengths; 6 background seeds; 12 thresholds 1.75x apart.
+  Points near the 50% line are not resolved.
+- Background noise in the filter is estimated from fine runs; the extra variance from the
+  background being coarse-rendered is not included.
+- Saving is reported both in a probe-free run and averaged over probe runs. It ignores the
+  cost of the simulator's own monitoring (about 1,553 comparisons per step against 864 point
+  updates saved here; a cheaper monitor could check only the stretch's edges).
+- Only naive shortcuts: linear interpolation and second-order stencils. A dispersion-corrected
+  coarse stencil could change every hiding result.
+- The low-detail stretch is tested in 1D only. The edge-term formula is checked against the
+  exact solver, not derived in this repo.
+- A real anisotropic medium whose direction dependence grows with wavenumber squared would be
+  called a grid by the 2D tests. That is an identifiability limit, not a bug.

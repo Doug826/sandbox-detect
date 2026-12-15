@@ -110,6 +110,17 @@ def _window(base, frac=1e-3):
     return env > frac * env.max()
 
 
+def _echo_window(base_up, region):
+    """Where echoes off the near and far edges arrive at the upstream detector."""
+    inc = _window(base_up)
+    out = np.zeros_like(inc)
+    for dist in (2 * (LO - D_UP), 2 * (LO - D_UP) + 2 * region.L):
+        sh = int(dist / DT_RING)
+        if sh < len(inc):
+            out[sh:] |= inc[:len(inc) - sh]
+    return out
+
+
 def _power(diff2, dof, noise=NOISE, repeats=REPEATS):
     """Chance an observer comparing watched and unwatched runs sees a difference."""
     if diff2 <= 0:
@@ -128,9 +139,7 @@ def _lazy_case(k0, c, L, amp=1.0, edges="linear"):
     pred_d, pred_u = w.predict_lazy_traces(base_d, base_u, region, D_UP, DT_RING)
     win_d = _window(base_d)
     # reflection window: the incident packet's window, delayed by the round trip to the region
-    shift = int(2 * (LO - D_UP) / DT_RING)
-    win_u = np.roll(_window(base_u), shift)
-    win_u[:shift] = False
+    win_u = _echo_window(base_u, region)
     sim = {"down": float(np.sum(((z[d_down][0] - base_d) ** 2)[win_d])),
            "up": float(np.sum(((z[D_UP][0] - base_u) ** 2)[win_u]))}
     pred = {"down": float(np.sum(((pred_d - base_d) ** 2)[win_d])),
@@ -208,115 +217,147 @@ def lazy_length():
 
 HIDE_C, HIDE_L = 4, 1152
 HIDE_K = [0.05, 0.1, 0.2]
-HIDE_THETAS = np.geomspace(0.002, 3.0, 14)
-HIDE_BGS = [0.0, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3]
-HIDE_SEEDS = [11, 12, 13]
-HIDE_PROBE_FRACS = [0.3, 0.6, 0.9]      # observer's probes, as fractions of the threshold
+HIDE_THETAS = np.geomspace(3e-4, 1.0, 12)
+HIDE_BGS = [0.0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2]
+HIDE_SEEDS = [11, 12, 13, 14, 15, 16]
+HIDE_PROBE_FRACS = [0.3, 0.6, 0.9]       # probes as fractions of the threshold, all wavelengths
+HIDE_FULL_K = 0.1                        # plus one full-strength probe
+HIDE_VARIANTS = [("adaptive", "linear"), ("adaptive", "patched")]
+FAMILY_ALPHA = 0.01                      # false-alarm rate of the whole best-of-probes procedure
+NOISE_SEEDS = range(100, 130)
 
 
-def _hide_windows(region, steps, d_down):
-    """Unit-amplitude fine traces and the observer's two windows, per wavelength."""
-    out = {}
+def _probes(th):
+    out = [(k0, f * th) for k0 in HIDE_K for f in HIDE_PROBE_FRACS]
+    return out + [(HIDE_FULL_K, 1.0)]
+
+
+def _hide_setup(edges):
+    """Per wavelength: unit fine traces, windows, and the matched-filter template.
+
+    The template is the always-coarse distortion predicted by the exact
+    transfer function, in both windows (crossing wave and echoes), unit norm.
+    bgvar[k] is the variance a unit-rms background adds to the filter output,
+    estimated from 30 background-only fine runs.
+    """
+    region = w.LazyRegion(LO, HIDE_L, HIDE_C, edges)
+    steps, d_down = _steps(region)
+    unit, tmpl, snorm = {}, {}, {}
     for k0 in HIDE_K:
         up, now = w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, 1.0)
         f, _ = fast.simulate(up, now, region, steps, DT_RING, "fine", detectors=(D_UP, d_down))
         bd, bu = f[d_down][0], f[D_UP][0]
-        win_d = _window(bd)
-        shift = int(2 * (LO - D_UP) / DT_RING)
-        win_u = np.roll(_window(bu), shift)
-        win_u[:shift] = False
-        out[k0] = (bd, bu, win_d, win_u)
-    return out
+        wd, wu = _window(bd), _echo_window(bu, region)
+        pd, pu = w.predict_lazy_traces(bd, bu, region, D_UP, DT_RING)
+        sv = np.r_[(pd - bd)[wd], pu[wu]]
+        unit[k0] = (bd, bu, wd, wu)
+        snorm[k0] = float(np.linalg.norm(sv))
+        tmpl[k0] = sv / snorm[k0]
+    bgvar = {k0: [] for k0 in HIDE_K}
+    rows_p, rows_n = zip(*[w.background_field(N_RING, 1.0, DT_RING, seed=s_) for s_ in NOISE_SEEDS])
+    f, _ = fast.simulate(np.array(rows_p), np.array(rows_n), region, steps, DT_RING, "fine",
+                         detectors=(D_UP, d_down))
+    for k0 in HIDE_K:
+        _, _, wd, wu = unit[k0]
+        for r in range(len(NOISE_SEEDS)):
+            bvec = np.r_[f[d_down][r][wd], f[D_UP][r][wu]]
+            bgvar[k0].append(float(bvec @ tmpl[k0]) ** 2)
+        bgvar[k0] = float(np.mean(bgvar[k0]))
+    return region, steps, d_down, unit, tmpl, snorm, bgvar
 
 
-HIDE_VARIANTS = [("adaptive", "linear"), ("adaptive", "patched"),
-                 ("incoming", "linear"), ("incoming", "patched")]
+def _filter_power(mean_out, k0, bg, bgvar, n_tests):
+    """Two-sided matched-filter test, alpha split over n_tests probes."""
+    sd = np.sqrt(2.0 / REPEATS * (NOISE**2 + bg**2 * bgvar[k0]))
+    z = stats.norm.isf(FAMILY_ALPHA / n_tests / 2)
+    m = abs(mean_out) / sd
+    return float(stats.norm.sf(z - m) + stats.norm.cdf(-z - m))
+
+
+def _family(ps):
+    return 1.0 - float(np.prod([1 - p for p in ps]))
 
 
 def _hide_task(args):
     policy, edges, bg, seed = args
-    region = w.LazyRegion(LO, HIDE_L, HIDE_C, edges)
-    steps, d_down = _steps(region)
-    unit = _hide_windows(region, steps, d_down)
+    region, steps, d_down, unit, tmpl, snorm, bgvar = _hide_setup(edges)
     bp, bn = w.background_field(N_RING, bg, DT_RING, seed=seed)
-    noise = np.hypot(NOISE, bg)
     res = []
     for th in HIDE_THETAS:
-        rows_p, rows_n, meta = [bp], [bn], [None]
-        for k0 in HIDE_K:
-            up, now = w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, 1.0)
-            for fr in HIDE_PROBE_FRACS + [None]:
-                A = 1.0 if fr is None else fr * th
-                rows_p.append(bp + A * up); rows_n.append(bn + A * now); meta.append((k0, A))
-        tr, cf = fast.simulate(np.array(rows_p), np.array(rows_n), region, steps, DT_RING,
-                               policy, theta=th, detectors=(D_UP, d_down))
-        bgd, bgu = tr[d_down][0], tr[D_UP][0]
-        best = ALPHA
-        for r in range(1, len(meta)):
-            k0, A = meta[r]
+        probes = _probes(th)
+        rows_p, rows_n = [bp], [bn]
+        for k0, A in probes:
+            up, now = w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, A)
+            rows_p.append(bp + up); rows_n.append(bn + now)
+        tr, cf, sch = fast.simulate(np.array(rows_p), np.array(rows_n), region, steps, DT_RING,
+                                    policy, theta=th, detectors=(D_UP, d_down), return_schedule=True)
+        # probe alone, replaying the switching history its own run followed
+        pp, pn = [], []
+        for k0, A in probes:
+            up, now = w.wave_packet(N_RING, k0, WIDTH, START, DT_RING, A)
+            pp.append(up); pn.append(now)
+        rp, _ = fast.simulate(np.array(pp), np.array(pn), region, steps, DT_RING, "scheduled",
+                              schedule=sch[1:], detectors=(D_UP, d_down))
+        ps = []
+        for i, (k0, A) in enumerate(probes):
             bd, bu, wd, wu = unit[k0]
-            ed = ((tr[d_down][r] - bgd) - A * bd)[wd]
-            eu = ((tr[D_UP][r] - bgu) - A * bu)[wu]
-            diff2 = float(np.sum(ed**2) + np.sum(eu**2))
-            best = max(best, _power(diff2, int(wd.sum() + wu.sum()), noise=noise))
-        saving = float(cf[0]) * region.updates_saved_per_step() / (region.L + 1)
-        # background peak seen by the trigger, from the background-only run
-        res.append((policy, edges, bg, seed, float(th), saving, best))
+            dv = np.r_[(rp[d_down][i] - A * bd)[wd], (rp[D_UP][i] - A * bu)[wu]]
+            ps.append(_filter_power(float(dv @ tmpl[k0]), k0, bg, bgvar, len(probes)))
+        maxsave = region.updates_saved_per_step() / (region.L + 1)
+        res.append((policy, edges, bg, seed, float(th), float(cf[0]) * maxsave,
+                    float(np.mean(cf[1:])) * maxsave, _family(ps)))
     return res
 
 
 def _hide_theory(edges, bgs):
-    """Predicted largest hidden threshold for each background level.
-
-    A probe just under the threshold is coarse-rendered, so its error energy
-    is theta^2 times the unit-probe error from the exact transfer function.
-    Hidden while the best such probe is caught less than half the time.
-    """
-    from scipy.optimize import brentq
-    region = w.LazyRegion(LO, HIDE_L, HIDE_C, edges)
-    steps, d_down = _steps(region)
-    unit = _hide_windows(region, steps, d_down)
-    errs = []
-    for k0, (bd, bu, wd, wu) in unit.items():
-        pd, pu = w.predict_lazy_traces(bd, bu, region, D_UP, DT_RING)
-        errs.append((float(np.sum(((pd - bd) ** 2)[wd]) + np.sum((pu ** 2)[wu])),
-                     int(wd.sum() + wu.sum())))
+    """Smallest threshold at which an always-coarse probe set is caught half the time."""
+    _, _, _, _, _, snorm, bgvar = _hide_setup(edges)
     out = []
     for bg in bgs:
-        noise = np.hypot(NOISE, bg)
-        th_star = min(np.sqrt(brentq(lambda x: _power(x * e, dof, noise=noise) - 0.5, 1e-14, 1e6))
-                      for e, dof in errs)
-        out.append(th_star)
+        def fam(th):
+            ps = [_filter_power(A * snorm[k0], k0, bg, bgvar, len(_probes(th)))
+                  for k0, A in _probes(th) if A < th]
+            return _family(ps + [FAMILY_ALPHA / len(_probes(th))]) - 0.5
+        out.append(_bisect(fam))
     return np.array(out)
 
 
-def _bg_peak_factor():
-    """Peak of |background| near the stretch over a run, divided by its rms."""
+def _bisect(fn, lo=1e-6, hi=10.0):
+    for _ in range(80):
+        mid = np.sqrt(lo * hi)
+        lo, hi = (mid, hi) if fn(mid) < 0 else (lo, mid)
+    return float(np.sqrt(lo * hi))
+
+
+def _bg_peak_factor(steps_used):
+    """Peak |background| over the trigger zone and a run, divided by rms (every point)."""
     region = w.LazyRegion(LO, HIDE_L, HIDE_C)
-    steps, _ = _steps(region)
     peaks = []
     for seed in HIDE_SEEDS:
         bp, bn = w.background_field(N_RING, 1.0, DT_RING, seed=seed)
-        # fine run with a detector on every point of the trigger zone is costly;
-        # sample every 8th point, which resolves the band-limited field (k < 0.4)
-        dets = tuple(range(region.lo - 200, region.hi + 200, 8))
-        tr, _ = fast.simulate(bp, bn, region, steps, DT_RING, "fine", detectors=dets)
+        dets = tuple(range(region.lo - 200, region.hi + 200))
+        tr, _ = fast.simulate(bp, bn, region, steps_used, DT_RING, "fine", detectors=dets)
         peaks.append(max(np.abs(tr[d][0]).max() for d in dets))
     return float(np.median(peaks))
 
 
 def hide_round():
-    """E6: the simulator tries to hide rendering on demand.
+    """E6: the simulator tries to hide rendering on activity.
 
     Policy: keep the stretch coarse only while nothing within 200 cells of it
-    is above threshold theta. Observers send probes just under the threshold
-    (30, 60, 90% of it) or at full strength, at three wavelengths, and watch
-    both the wave that crosses and the echo. Background waves fill the world;
-    they trigger refinement and add noise at the detectors. Two simulators:
-    linear edges, and patched edges.
+    is above threshold theta. The observer sends probes at 30, 60 and 90% of
+    the threshold at three wavelengths, plus one full-strength probe, and runs
+    a matched filter for the predicted distortion on the crossing wave and
+    the echoes. Background waves fill the world and add correlated noise.
+    Each probe's distortion is isolated by replaying the switching history
+    its own run followed (the world is linear given that history), so the
+    observer is never handed a background-only comparison run.
+    Caught = the whole best-of-probes procedure (family alpha 0.01) fires in at
+    least half of repeats, averaged over background seeds.
     """
     from multiprocessing import Pool
-    tasks = [(pol, e, bg, sd) for pol, e in HIDE_VARIANTS for bg in HIDE_BGS for sd in HIDE_SEEDS]
+    tasks = [(pol, e, bg, sd) for pol, e in HIDE_VARIANTS for bg in HIDE_BGS
+             for sd in (HIDE_SEEDS if bg > 0 else HIDE_SEEDS[:1])]
     with Pool(2) as pool:
         res = [r for chunk in pool.map(_hide_task, tasks) for r in chunk]
     rows = []
@@ -324,15 +365,20 @@ def hide_round():
         for bg in HIDE_BGS:
             for th in HIDE_THETAS:
                 sub = [r for r in res if r[0] == pol and r[1] == e and r[2] == bg and abs(r[4] - th) < 1e-12]
+                pw = [r[7] for r in sub]
                 rows.append([pol, e, bg, float(th), float(np.mean([r[5] for r in sub])),
-                             float(np.mean([r[6] for r in sub])),
-                             float(np.max([r[6] for r in sub]))])
-    peak = _bg_peak_factor()
+                             float(np.mean([r[6] for r in sub])), float(np.mean(pw)),
+                             float(np.min(pw)), float(np.max(pw)), len(sub)])
+    region = w.LazyRegion(LO, HIDE_L, HIDE_C)
+    steps, _ = _steps(region)
+    peak = _bg_peak_factor(steps)
     theory = {e: _hide_theory(e, HIDE_BGS) for e in ("linear", "patched")}
-    _write("hide_round.csv", ["policy", "edges", "background_rms", "theta", "compute_saved_fraction",
-                              "detection_power_mean", "detection_power_max_over_seeds"], rows)
-    _write("hide_theory.csv", ["edges", "background_rms", "predicted_max_hidden_theta",
-                               "background_peak"],
+    _write("hide_round.csv", ["policy", "edges", "background_rms", "theta",
+                              "saved_fraction_background_only", "saved_fraction_with_probes",
+                              "caught_prob_mean", "caught_prob_min_seed", "caught_prob_max_seed",
+                              "n_seeds"], rows)
+    _write("hide_theory.csv", ["edges", "background_rms", "theta_caught_half_the_time",
+                               "background_peak_over_run"],
            [[e, bg, float(theory[e][i]), peak * bg] for e in theory for i, bg in enumerate(HIDE_BGS)])
     _hide_figure(rows, theory, peak)
     return rows
@@ -340,45 +386,50 @@ def hide_round():
 
 def _hide_figure(rows, theory, peak):
     from matplotlib.lines import Line2D
-    fig, axs = plt.subplots(2, 2, figsize=(11.5, 8.6), sharex=True, sharey=True)
-    bg_plot = [max(b, 3e-4) for b in HIDE_BGS]
-    titles = {"adaptive": "Refine on any activity near the stretch",
-              "incoming": "Refine only on incoming waves"}
-    for a_, (pol, e) in zip(axs.flat, HIDE_VARIANTS):
+    fig, axs = plt.subplots(1, 2, figsize=(11.5, 4.8), sharey=True)
+    x0 = 3e-5
+    bg_plot = [max(b, x0) for b in HIDE_BGS]
+    for a_, (pol, e) in zip(axs, HIDE_VARIANTS):
         for r in [r for r in rows if r[0] == pol and r[1] == e]:
-            x = max(r[2], 3e-4)
-            saved, caught = r[4] > 0.05, r[6] > 0.05
+            x = max(r[2], x0)
+            saved, caught = r[4] > 0.05, r[6] >= 0.5
             m, col = ("x", "#c0392b") if caught else (("o", "#1e8449") if saved else (".", "#7f8c8d"))
             a_.scatter(x, r[3], marker=m, c=col, s=28)
         a_.plot(bg_plot, theory[e], "-", color="#1e8449", lw=1.2)
         a_.plot(bg_plot, [peak * b if b > 0 else np.nan for b in HIDE_BGS], "--", color="#7f8c8d", lw=1.2)
         a_.set_xscale("log"); a_.set_yscale("log")
-        a_.set_title(f"{titles[pol]}, {e} edges", fontsize=10)
-    for a_ in axs[1]:
-        a_.set_xlabel("background rms (probe peak = 1; detector noise = 0.05; left edge = none)")
-    for a_ in axs[:, 0]:
-        a_.set_ylabel("simulator's refine threshold")
-    handles = [Line2D([], [], marker="o", ls="", color="#1e8449", label="saves compute, not caught"),
-               Line2D([], [], marker="x", ls="", color="#c0392b", label="caught (any seed)"),
+        a_.set_title(f"Refine on activity, {e} edges", fontsize=10)
+        a_.set_xlabel("background rms (probe peak 1; noise 0.05/sample; left edge = none)")
+    axs[0].set_ylabel("simulator's refine threshold")
+    handles = [Line2D([], [], marker="o", ls="", color="#1e8449", label="saves compute, caught < half the time"),
+               Line2D([], [], marker="x", ls="", color="#c0392b", label="caught at least half the time"),
                Line2D([], [], marker=".", ls="", color="#7f8c8d", label="no saving (always refined)"),
-               Line2D([], [], color="#1e8449", label="theory: largest threshold that stays hidden"),
-               Line2D([], [], color="#7f8c8d", ls="--", label=f"background peak ({peak:.1f} x rms)")]
-    axs[0, 0].legend(handles=handles, fontsize=7.5, loc="upper left")
-    fig.suptitle("Hiding rendering on demand: where a simulator can save compute and not be caught", fontsize=12)
+               Line2D([], [], color="#1e8449", label="theory: caught half the time if always coarse"),
+               Line2D([], [], color="#7f8c8d", ls="--", label=f"background peak over a run ({peak:.1f} x rms)")]
+    axs[0].legend(handles=handles, fontsize=7.5, loc="upper left")
+    fig.suptitle("Hiding rendering on activity from a matched-filter observer", fontsize=12)
     fig.tight_layout()
     fig.savefig(OUT / "hide_round.png", dpi=140)
     plt.close(fig)
 
 
 def cost_to_hide():
-    """E5: how fine must the grid be to stay hidden, and what does it cost?"""
+    """E7: how fine must the grid be to pass both tests, and what does it cost?
+
+    Hidden = both the direction test and the wavelength test stay under 3 sigma.
+    Cost assumes 2 space dimensions plus a time step shrinking with the grid
+    (a^-3); with a fixed time step it would be a^-2. 5-point stencil only.
+    """
     rows = []
     for n_meas in [200, 2000, 20000, 200000]:
         for sigma in [1e-2, 1e-3, 1e-4]:
-            a = ob.hidden_spacing(1.0, n_meas // 2, sigma)
-            rows.append([n_meas, sigma, a, a**-3])   # 2 space + 1 time dimension
-    _write("cost_to_hide.csv", ["n_meas", "sigma", "largest_hidden_k_max_a",
-                                "relative_compute_cost"], rows)
+            a_iso = ob.hidden_spacing(1.0, n_meas // 2, sigma)
+            a_scl = ob.hidden_spacing_scale(1.0, n_meas // 2, sigma)
+            a = min(a_iso, a_scl)
+            rows.append([n_meas, sigma, a_iso, a_scl, a, a**-3, a**-2])
+    _write("cost_to_hide.csv", ["n_meas", "sigma", "hidden_k_max_a_direction_test",
+                                "hidden_k_max_a_wavelength_test", "largest_hidden_k_max_a",
+                                "relative_cost_space_and_time", "relative_cost_space_only"], rows)
     return rows
 
 

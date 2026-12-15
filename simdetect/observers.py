@@ -93,3 +93,17 @@ def hidden_spacing(k_max, n_half, sigma, z=3.0):
     """Largest grid spacing that stays under a z-sigma isotropy detection."""
     amp = z * sigma * np.sqrt(2.0 / n_half)
     return np.sqrt(96.0 * amp) / k_max
+
+
+def hidden_spacing_scale(k_max, n_half, sigma, z=3.0):
+    """Largest grid spacing that stays under a z-sigma wavelength (scale) test.
+
+    Mean speed is 1 - x^2/32 at k_max and 1 - x^2/128 at k_max/2, so the two
+    differ by 3 x^2 / 128, measured with standard error sigma sqrt(2 / n_half).
+    """
+    se = sigma * np.sqrt(2.0 / n_half)
+    return np.sqrt(128.0 * z * se / 3.0) / k_max
+
+
+def hidden_spacing_both(k_max, n_half, sigma, z=3.0):
+    return min(hidden_spacing(k_max, n_half, sigma, z), hidden_spacing_scale(k_max, n_half, sigma, z))

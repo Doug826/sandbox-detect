@@ -91,3 +91,30 @@ def test_packet_peak_equals_amplitude():
     for k0 in (0.05, 0.1, 0.2):
         _, now = w.wave_packet(8192, k0, 120, 600, 0.5, amp=0.3)
         assert abs(np.abs(now).max() - 0.3) < 0.01
+
+
+def test_c_kernel_matches_numpy_with_many_switches_and_wrap():
+    from simdetect import fast
+    for edges, lo in (("linear", 1600), ("patched", 100)):
+        reg = w.LazyRegion(lo, 240, 3, edges)
+        bp, bn = w.background_field(8192, 0.05, 0.5, seed=3)
+        for pol in ("adaptive", "incoming"):
+            a, fa = w.simulate(bp, bn, reg, 1500, 0.5, pol, theta=0.15, detectors=(50, 3000))
+            b, fb = fast.simulate(bp, bn, reg, 1500, 0.5, pol, theta=0.15, detectors=(50, 3000))
+            assert 0.1 < fa[0] < 0.9              # genuinely switching
+            for d in (50, 3000):
+                assert np.allclose(a[d], b[d], atol=1e-10)
+
+
+def test_schedule_replay_reproduces_adaptive_run_and_is_linear():
+    from simdetect import fast
+    reg = w.LazyRegion(1600, 288, 4, "patched")
+    up, now = w.wave_packet(8192, 0.1, 120, 600, 0.5, 0.01)
+    bp, bn = w.background_field(8192, 0.005, 0.5, seed=2)
+    tr, _, sch = fast.simulate(up + bp, now + bn, reg, 2500, 0.5, "adaptive", theta=0.02,
+                               detectors=(2500,), return_schedule=True)
+    rp, _ = fast.simulate(up + bp, now + bn, reg, 2500, 0.5, "scheduled", schedule=sch, detectors=(2500,))
+    assert np.allclose(tr[2500], rp[2500])
+    p1, _ = fast.simulate(up, now, reg, 2500, 0.5, "scheduled", schedule=sch, detectors=(2500,))
+    p2, _ = fast.simulate(bp, bn, reg, 2500, 0.5, "scheduled", schedule=sch, detectors=(2500,))
+    assert np.allclose(p1[2500] + p2[2500], tr[2500], atol=1e-12)
