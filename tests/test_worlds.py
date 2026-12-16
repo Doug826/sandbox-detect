@@ -118,3 +118,29 @@ def test_schedule_replay_reproduces_adaptive_run_and_is_linear():
     p1, _ = fast.simulate(up, now, reg, 2500, 0.5, "scheduled", schedule=sch, detectors=(2500,))
     p2, _ = fast.simulate(bp, bn, reg, 2500, 0.5, "scheduled", schedule=sch, detectors=(2500,))
     assert np.allclose(p1[2500] + p2[2500], tr[2500], atol=1e-12)
+
+
+def test_general_solver_reproduces_closed_form():
+    for edges in ("linear", "patched"):
+        reg = w.LazyRegion(1600, 576, 4, edges)
+        for k in (0.05, 0.2, 0.6):
+            om = 4 * np.arcsin(np.sin(k / 2) * 0.5)
+            T1, R1 = w.lazy_transfer(om, reg, 0.5)
+            T2, R2 = w.lazy_transfer_general(om, reg, 0.5)
+            assert abs(T1 - T2) < 1e-9 and abs(R1 - R2) < 1e-9
+
+
+def test_matched_scheme_sim_matches_general_solver_and_c():
+    from simdetect import fast
+    reg = w.LazyRegion(1600, 576, 4, "patched", "matched")
+    d_down = reg.hi + 600
+    up, now = w.wave_packet(8192, 0.1, 120, 600, 0.5)
+    steps = int((2 * 576 + 1400 + 900) / 0.5)
+    f, _ = fast.simulate(up, now, reg, steps, 0.5, "fine", detectors=(1200, d_down))
+    z, _ = fast.simulate(up, now, reg, steps, 0.5, "lazy", detectors=(1200, d_down))
+    zn, _ = w.simulate(up, now, reg, steps, 0.5, "lazy", detectors=(1200, d_down))
+    assert np.allclose(z[d_down], zn[d_down], atol=1e-10)
+    pd, pu = w.predict_lazy_traces(f[d_down][0], f[1200][0], reg, 1200, 0.5)
+    E = np.sum(f[d_down][0] ** 2)
+    assert np.sum((pd - z[d_down][0]) ** 2) < 1e-6 * E
+    assert np.sum((pu - (z[1200][0] - f[1200][0])) ** 2) < 1e-6 * E

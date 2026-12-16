@@ -56,7 +56,19 @@ c = 4, 1.5x at c = 16, same wavelength), because the linear edges' offset was pa
 cancelling the bulk delay. Simulation and
 exact theory agree to about 1e-9 for patched edges and to 1e-5 to 1e-3 for linear edges.
 
-**Hiding round (E6, `hide_round.png`, `hide_round.csv`, `hide_theory.csv`).** The simulator
+**A smarter simulator (E8, `scheme_compare.png`, `scheme_compare.csv`).** The "matched" scheme
+gives the low-detail stretch a wider stencil (points c and 2c away) whose coefficients match the
+full-detail world's wave speed through the k^4 term:
+a1 = (4c^2 - 1) / (3c^4), a2 = (1 - c^2) / (12c^4). With patched edges, it cuts the error on the
+crossing wave by about 20,000x at c = 2 and 1,600x at c = 4 (wavelength 63 cells), and the error
+falls off much faster as resolution improves. Echo error stays about where patched edges left
+it. A general exact solver (`worlds.lazy_transfer_general`, a sparse solve of every point's
+update rule in the frequency domain) reproduces the closed-form one to 1e-9 and matches the
+matched-scheme simulation to 1e-6.
+
+**Hiding round (E6, `hide_round.png`, `hide_round.csv`, `hide_theory.csv`,
+`hide_by_wavelength.csv`).** Three simulators: second-order scheme with linear or patched
+edges, and the matched scheme with patched edges. Each
 keeps the stretch coarse only while nothing within 200 cells of it is above a threshold.
 Because the observer's detectors sit outside that zone, this is "render on activity", not
 "render on observation". The observer sends probes at 30, 60 and 90% of the threshold at three
@@ -87,6 +99,15 @@ criterion. Detector noise is 0.05 per sample, 20 repeats; a full probe peaks at 
   of earlier disagreement; with the matched criterion it shifts detection only at wavelength
   31 cells.
 
+- The matched simulator hides only about 2x better (theory 0.0076 vs 0.0047 with no
+  background; measured, it survives one threshold step higher at background up to 0.001, and
+  the same as the second-order simulator above that). The reason is the probe wavelengths
+  (`hide_by_wavelength.csv`): against long and medium waves it hides 20-30x better (threshold
+  0.65 vs 0.033 at 31 coarse points per wavelength, 0.12 vs 0.0045 at 16), but against the
+  shortest probe, about 8 coarse points per wavelength, no stencil is accurate (0.0067 vs
+  0.0058). Whoever probes with the shortest waves sets the limit. To hide from them the
+  simulator has to resolve those waves, which means keeping less detail out.
+
 In this toy, then, rendering on activity can save compute without being caught only while the
 background is faint enough that its peaks stay below roughly a tenth of single-sample detector
 noise. An earlier version of this round used a generic chi-square test on all samples; that
@@ -107,17 +128,19 @@ and change these numbers; not tested.
 Needs gcc: the ring simulation runs in C (`csrc/ring.c`), compiled on first use. A numpy
 version (`worlds.simulate`) is kept and tested to agree with it, including many switches and
 buffers that wrap the ring. Tables and figures land in `results/`. The full run takes about
-25 minutes on two cores, almost all of it the hiding round.
+35 minutes on two cores, almost all of it the hiding round. The exact predictions for the
+matched scheme are cached in `results/.cache/`.
 
 ## Layout
 
 - `simdetect/worlds.py` - dispersion relations, a full-field grid simulator that validates
   them, the ring (fine, always-coarse, render-on-activity, incoming-only and replayed
-  policies), and the exact transfer function
+  policies; second-order or matched coarse scheme; linear or patched edges), and the exact
+  transfer functions (closed form for the second-order scheme, general sparse solve for any)
 - `simdetect/fast.py` - the C kernel's Python wrapper
 - `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
 - `simdetect/experiments.py` - all sweeps
-- `tests/` - 13 checks
+- `tests/` - 15 checks
 
 ## Known limits
 
@@ -131,8 +154,11 @@ buffers that wrap the ring. Tables and figures land in `results/`. The full run 
 - Saving is reported both in a probe-free run and averaged over probe runs. It ignores the
   cost of the simulator's own monitoring (about 1,553 comparisons per step against 864 point
   updates saved here; a cheaper monitor could check only the stretch's edges).
-- Only naive shortcuts: linear interpolation and second-order stencils. A dispersion-corrected
-  coarse stencil could change every hiding result.
+- Shortcuts tested: linear interpolation, second-order and fourth-order-matched coarse
+  stencils, linear and patched edges. Untested: a gradual change of detail at the edges, a
+  spectral coarse scheme, or a simulator that picks its coarsening from the probes it sees.
+  The observer's shortest probe is 31 cells; shorter probes would catch every simulator
+  earlier.
 - The low-detail stretch is tested in 1D only. The edge-term formula is checked against the
   exact solver, not derived in this repo.
 - A real anisotropic medium whose direction dependence grows with wavenumber squared would be

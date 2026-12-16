@@ -89,10 +89,21 @@ class LazyRegion:
     L must be a multiple of c so the kept points land on both ends.
     """
 
-    def __init__(self, lo, L, c, edges="linear"):
+    def __init__(self, lo, L, c, edges="linear", scheme="second"):
         if edges not in ("linear", "patched"):
             raise ValueError(edges)
-        self.edges = edges
+        if scheme not in ("second", "matched"):
+            raise ValueError(scheme)
+        self.edges, self.scheme = edges, scheme
+        # interior coarse operator: a1 (u[i-c] + u[i+c] - 2u) + a2 (u[i-2c] + u[i+2c] - 2u)
+        # second : a1 = 1/c^2, a2 = 0 (plain coarse second difference)
+        # matched: a1, a2 chosen so its dispersion matches the fine grid's,
+        #          4 sin^2(k/2) = k^2 - k^4/12 + ..., through the k^4 term
+        if scheme == "second":
+            self.a1, self.a2 = 1.0 / c**2, 0.0
+        else:
+            self.a1 = (4 * c**2 - 1) / (3 * c**4)
+            self.a2 = (1 - c**2) / (12 * c**4)
         # linear: the edge point's stencil uses one interpolated neighbour, which
         # over-weights the second derivative by (1 + c) / 2.
         # patched: proper uneven-spacing second difference, scale 2 / (1 + c).
@@ -198,7 +209,9 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
         if coarse.any():
             cu = u[coarse]
             lc = lap[coarse]
-            lc[:, inner] = (cu[:, inner - c] + cu[:, inner + c] - 2 * cu[:, inner]) / c**2
+            lc[:, inner] = region.a1 * (cu[:, inner - c] + cu[:, inner + c] - 2 * cu[:, inner])
+            if region.a2:
+                lc[:, inner] += region.a2 * (cu[:, inner - 2 * c] + cu[:, inner + 2 * c] - 2 * cu[:, inner])
             if region.edge_scale != 1.0:
                 for e_ in (region.lo, region.hi - 1):
                     lc[:, e_] *= region.edge_scale
@@ -248,8 +261,15 @@ def lazy_transfer(omega, region, dt):
     return T, R
 
 
-def predict_lazy_traces(base_down, base_up, region, d_up, dt):
-    """Apply T and R to watched-run detector traces (no time stepping)."""
+def predict_lazy_traces(base_down, base_up, region, d_up, dt, general=None):
+    """Apply T and R to watched-run detector traces (no time stepping).
+
+    general=None picks the sparse general solver unless the region uses the
+    second-order scheme, where the closed-form 4x4 solver is used.
+    """
+    if general is None:
+        general = region.scheme != "second"
+    transfer = lazy_transfer_general if general else lazy_transfer
     nt = base_down.shape[-1]
     om = -2 * np.pi * np.fft.fftfreq(nt, d=dt)     # physical omega of each bin
     Fd = np.fft.fft(base_down)
@@ -257,10 +277,13 @@ def predict_lazy_traces(base_down, base_up, region, d_up, dt):
     Hd = np.ones(nt, complex)
     Hu = np.zeros(nt, complex)
     om_max = (2 / dt) * np.arcsin(min(1.0, dt))    # fine-grid cut-off
+    # bins with no signal content contribute nothing; skip them
+    weight = np.maximum(np.abs(Fd), np.abs(Fu))
+    live = weight > 1e-9 * weight.max()
     for i, w in enumerate(om):
-        if w == 0 or abs(w) >= om_max:
+        if w == 0 or abs(w) >= om_max or not live[i]:
             continue
-        T, R = lazy_transfer(abs(w), region, dt)
+        T, R = transfer(abs(w), region, dt)
         k = 2 * np.arcsin(np.sqrt((4 / dt**2) * np.sin(abs(w) * dt / 2) ** 2) / 2)
         Hr = R * np.exp(-2j * k * (d_up - region.lo))
         Hd[i] = T if w > 0 else np.conj(T)
@@ -282,3 +305,52 @@ def lazy_phase_leading(k, c, L, edges="linear"):
     """
     bulk = L * k**3 * (c**2 - 1) / 24
     return bulk if edges == "patched" else bulk - k * (c - 1) / 2
+
+
+def lazy_transfer_general(omega, region, dt, pad=6):
+    """Exact T and R for any coarse scheme and edge type, by a sparse solve.
+
+    Writes the frequency-domain form of every point's update rule (fine
+    points, coarse interior points, edge points, and interpolated points)
+    on a segment around the stretch, closes it with an incoming-plus-reflected
+    wave on the left and a transmitted wave on the right, and solves.
+    Same conventions as lazy_transfer, which it reproduces for the second-
+    order scheme.
+    """
+    from scipy.sparse import lil_matrix
+    from scipy.sparse.linalg import spsolve
+    c, lo, h = region.c, region.lo, region.hi - 1
+    lam = (4 / dt**2) * np.sin(omega * dt / 2) ** 2
+    k = 2 * np.arcsin(np.sqrt(lam) / 2)
+    j0, j1 = lo - 2 * c - pad, h + 2 * c + pad
+    N = j1 - j0 + 1
+    iR, iT = N, N + 1
+    M = lil_matrix((N + 2, N + 2), dtype=complex)
+    b = np.zeros(N + 2, complex)
+    col = lambda j: j - j0
+    kept = set(region.kept.tolist())
+    inner = set(region.inner.tolist())
+    row = 0
+    for j in (j0, j0 + 1):                      # incoming + reflected
+        M[row, col(j)] = 1; M[row, iR] = -np.exp(-1j * k * (j - lo)); b[row] = np.exp(1j * k * (j - lo)); row += 1
+    for j in (j1 - 1, j1):                      # transmitted
+        M[row, col(j)] = 1; M[row, iT] = -np.exp(1j * k * (j - lo)); row += 1
+    for j in range(j0 + 1, j1):
+        if lo <= j <= h and j not in kept:      # interpolated point
+            ii = j - lo
+            le = lo + (ii // c) * c
+            wgt = (j - le) / c
+            M[row, col(j)] = 1; M[row, col(le)] -= 1 - wgt; M[row, col(le + c)] -= wgt
+        elif j in inner:
+            M[row, col(j)] += lam - 2 * region.a1 - 2 * region.a2
+            for off, a in ((c, region.a1), (2 * c, region.a2)):
+                if a:
+                    M[row, col(j - off)] += a; M[row, col(j + off)] += a
+        else:                                   # fine point or edge point
+            s_ = region.edge_scale if j in (lo, h) else 1.0
+            M[row, col(j)] += lam - 2 * s_
+            M[row, col(j - 1)] += s_; M[row, col(j + 1)] += s_
+        row += 1
+    assert row == N + 2
+    x = spsolve(M.tocsc(), b)
+    return x[iT], x[iR]
