@@ -1,0 +1,32 @@
+{
+ "control": [
+  "no_shortcut",
+  "no_shortcut",
+  "no_shortcut",
+  "no_shortcut",
+  "no_shortcut",
+  "no_shortcut",
+  "no_shortcut",
+  "no_shortcut"
+ ],
+ "coarse_basic": [
+  "shortcut",
+  "shortcut",
+  "shortcut"
+ ],
+ "coarse_smart": [
+  "shortcut",
+  "shortcut",
+  "shortcut"
+ ],
+ "trigger_high": [
+  "shortcut",
+  "shortcut",
+  "shortcut"
+ ],
+ "trigger_low": [
+  "no_shortcut",
+  "no_shortcut",
+  "no_shortcut"
+ ]
+}

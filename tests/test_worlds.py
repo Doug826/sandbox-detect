@@ -1,3 +1,4 @@
+import json
 import functools
 import numpy as np
 from simdetect import worlds as w, observers as ob
@@ -212,3 +213,31 @@ def test_real_bound_second_order_matches_closed_form():
     for e in (300.0, 5000.0):
         assert abs(rd.spacing_bound(2, e) - closed) < 1e-6 * closed
     assert rd.spacing_bound(4, 1000.0) < rd.spacing_bound(8, 1000.0) < rd.sampling_bound(1000.0)
+
+
+def test_agent_loop_with_stub_model():
+    from simdetect import agent_pilot as ap, blackbox as bb
+    calls = {"n": 0}
+
+    def stub(messages, force):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            content = [{"type": "tool_use", "id": f"t{calls['n']}", "name": "probe",
+                        "input": {"wavelength": 30, "amplitude": 1.0}}]
+        else:
+            content = [{"type": "tool_use", "id": "s", "name": "submit",
+                        "input": {"verdict": "shortcut", "confidence": 0.9, "reason": "late"}}]
+        return {"content": content, "usage": {"input_tokens": 1000, "output_tokens": 100}}
+
+    res = ap.run_agent(bb.World("coarse_basic", 3), "claude-haiku-5-5", stub)
+    assert res["verdict"]["verdict"] == "shortcut" and len(res["probes"]) == 2
+    assert abs(res["cost_usd"] - (3000 * 0.10 + 300 * 0.50) / 1e6) < 1e-12
+    last = json.loads(res["messages"][2]["content"][0]["content"])
+    assert last["probes_left"] == ap.MAX_PROBES - 1 and abs(last["arrival_offset_cells"]) > 0.5
+
+
+def test_honest_world_reads_as_predicted():
+    from simdetect import blackbox as bb
+    m = bb.World("control", 5).probe(40, 0.5)
+    assert abs(m["amplitude_ratio"] - 1) < 5 * m["amplitude_ratio_se"]
+    assert abs(m["arrival_offset_cells"]) < 5 * m["arrival_offset_se"]

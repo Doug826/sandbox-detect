@@ -3,3 +3,5 @@ __pycache__/
 simdetect/_ring.so
 results/.cache/
 simdetect/_plane.so
+.env
+results/agent_pilot/runs/

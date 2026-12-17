@@ -89,6 +89,24 @@ about 1.7x), and above all a simulator that moves light as a field on a grid. A 
 computed arrival times analytically, or filled in a photon's history only when it is detected,
 is not touched by this.
 
+## Agent pilot (not yet run with a model)
+
+`simdetect/agent_pilot.py` puts an LLM agent inside five black-box worlds (`simdetect/blackbox.py`):
+an honest control, two always-coarse worlds, and two that switch to full detail when they sense
+probes stronger than 0.05 or 0.002. The agent gets at most 16 probes, choosing wavelength and
+strength, and must say whether the world takes a shortcut. A scripted observer with no model
+(short waves, strong to faint, flag anything 4 standard errors off) catches the first three
+shortcut worlds every time, misses the 0.002 trigger, and raises no false alarms on 8 controls.
+
+    python -m simdetect.agent_pilot --dry-run     # plan and cost, spends nothing
+    python -m simdetect.agent_pilot --mock        # scripted observer only, spends nothing
+    python -m simdetect.agent_pilot               # 20 runs on claude-haiku-5-5
+
+It needs only numpy and scipy, and `ANTHROPIC_API_KEY` in the environment or a git-ignored
+`.env`. It stops starting new runs before spend can pass `--max-usd` (default 1.00), and can be
+re-run to resume. Results go to `results/agent_pilot/`. The pilot is 20 runs, enough to check
+the setup, the cost and the difficulty, not to quote detection rates.
+
 ## Supporting results
 
 **Grid and time step (E1-E3, `grid_dial.png`).** Observers detect a square grid through the
@@ -262,7 +280,7 @@ matched scheme are cached in `results/.cache/`.
 - `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
 - `simdetect/realdata.py` - the photon-timing translation
 - `simdetect/experiments.py` - all sweeps
-- `tests/` - 21 checks
+- `tests/` - 23 checks
 
 ## Known limits
 
