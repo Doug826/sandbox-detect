@@ -113,6 +113,29 @@ background is faint enough that its peaks stay below roughly a tenth of single-s
 noise. An earlier version of this round used a generic chi-square test on all samples; that
 observer caught the simulator about 7x later in threshold.
 
+**The low-detail region in 2D (E9, E9b, `plane_angles.png`, `plane_angles.csv`,
+`plane_face_check.csv`).** A 1280 x 1280 world with a slab 256 cells thick kept at one point in
+four in both directions (`simdetect/plane.py`, `csrc/plane.c`). Gaussian beams cross it at 0 to
+60 degrees from the slab's normal, at wavelengths 31 and 63 cells, and their final position is
+compared with the full-detail run. Ray theory conserves the wavenumber along the slab face,
+solves the coarse dispersion for the wavenumber inside, and moves the beam at the coarse group
+velocity. A wave uniform along the slab reproduces the 1D ring to 1e-10.
+
+- The unwatched slab both delays and bends beams, by amounts that depend on direction. For the
+  second-order scheme with patched edges at wavelength 31, the beam falls 22 cells behind head
+  on, 15 at 30 degrees and 21 at 60; at 60 degrees it is also pushed 22 cells sideways. Ray
+  theory predicts these to within about 1 cell up to 30 degrees and 1-3 cells at 45-60.
+- The delay is smaller near 45 degrees because a square grid's dispersion error scales with
+  cos^4 + sin^4 of the angle, and larger at 60 because the path through the slab is twice as
+  long. The sideways push appears only in 2D: a direction-dependent wave speed acts like a
+  prism.
+- The matched scheme removes almost all of the bulk effect at wavelength 63, as in 1D. What is
+  left, 0.5 to 1.8 cells along and across at 45-60 degrees, does not change when the slab is
+  four times thicker, so it comes from the faces at oblique incidence, where values along the
+  face between kept points are interpolated. Ray theory does not model it. With linear edges the
+  simulation sits up to 5 cells from ray theory, which includes only the 1D edge offset.
+- A hiding round in 2D has not been run yet, so how detectable these shifts are is open.
+
 **Cost to hide a grid (E7, `cost_to_hide.csv`).** Taking the stronger of the two tests, and a
 5-point stencil: 10x lower instrument noise needs about 31.6x more compute (a^-3, time step
 shrinking with the grid) or 10x more (a^-2, fixed time step). 10x more measurements needs
@@ -128,7 +151,7 @@ and change these numbers; not tested.
 Needs gcc: the ring simulation runs in C (`csrc/ring.c`), compiled on first use. A numpy
 version (`worlds.simulate`) is kept and tested to agree with it, including many switches and
 buffers that wrap the ring. Tables and figures land in `results/`. The full run takes about
-35 minutes on two cores, almost all of it the hiding round. The exact predictions for the
+45 minutes on two cores, almost all of it the hiding round. The exact predictions for the
 matched scheme are cached in `results/.cache/`.
 
 ## Layout
@@ -138,9 +161,10 @@ matched scheme are cached in `results/.cache/`.
   policies; second-order or matched coarse scheme; linear or patched edges), and the exact
   transfer functions (closed form for the second-order scheme, general sparse solve for any)
 - `simdetect/fast.py` - the C kernel's Python wrapper
+- `simdetect/plane.py` - the 2D world with a low-detail slab, its C wrapper, and ray theory
 - `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
 - `simdetect/experiments.py` - all sweeps
-- `tests/` - 15 checks
+- `tests/` - 17 checks
 
 ## Known limits
 
@@ -159,7 +183,8 @@ matched scheme are cached in `results/.cache/`.
   spectral coarse scheme, or a simulator that picks its coarsening from the probes it sees.
   The observer's shortest probe is 31 cells; shorter probes would catch every simulator
   earlier.
-- The low-detail stretch is tested in 1D only. The edge-term formula is checked against the
-  exact solver, not derived in this repo.
+- The 2D low-detail region is a slab, so it has no corners; the faces' oblique-incidence
+  offset is measured, not modelled. The 1D edge-term formula is checked against the exact
+  solver, not derived in this repo.
 - A real anisotropic medium whose direction dependence grows with wavenumber squared would be
   called a grid by the 2D tests. That is an identifiability limit, not a bug.

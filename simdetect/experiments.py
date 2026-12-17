@@ -10,6 +10,7 @@ import numpy as np
 from scipy import stats
 
 from . import fast
+from . import plane
 from . import observers as ob
 from . import worlds as w
 
@@ -520,6 +521,110 @@ def _hide_figure(rows, theory, peak):
     plt.close(fig)
 
 
+P_N, P_DT, P_LO, P_L, P_C = 1280, 0.5, 400, 256, 4
+P_START, P_SIGPAR, P_SIGPERP = 200, 40, 60
+P_ANGLES = [0, 15, 30, 45, 60]
+P_KS = [0.1, 0.2]
+P_SIMS = [("second", "linear"), ("second", "patched"), ("matched", "patched")]
+
+
+def _plane_task(args):
+    k0, ang, scheme, edges = args
+    th = np.radians(ang)
+    vgx = np.cos(th)                                   # close enough to size the run
+    target = P_LO + P_L + 300
+    steps = int((target - P_START) / (vgx * 0.95) / P_DT)
+    slab = plane.Slab(P_LO, P_L, P_C, edges, "second" if scheme == "fine" else scheme)
+    bp, bn = plane.beam(P_N, k0, th, (P_START, P_N / 2), P_SIGPAR, P_SIGPERP, P_DT)
+    fu = plane.run(bp, bn, slab, steps, P_DT, lazy=(scheme != "fine"))
+    return (k0, ang, scheme, edges, plane.beam_centroid(fu[0], fu[1], P_LO + P_L + 20))
+
+
+def plane_angles():
+    """E9: a beam crossing a low-detail slab at an angle, in 2D.
+
+    Measures where the beam ends up compared with the full-detail run, along
+    and across its direction of travel, against ray theory.
+    """
+    from multiprocessing import Pool
+    tasks = [(k0, a, "fine", "patched") for k0 in P_KS for a in P_ANGLES]
+    tasks += [(k0, a, sc, e) for sc, e in P_SIMS for k0 in P_KS for a in P_ANGLES]
+    with Pool(2) as pool:
+        res = pool.map(_plane_task, tasks)
+    ref = {(r[0], r[1]): r[4] for r in res if r[2] == "fine"}
+    rows = []
+    for k0, ang, sc, e, (cx, cy) in [r for r in res if r[2] != "fine"]:
+        fx, fy = ref[(k0, ang)]
+        dx = cx - fx
+        dy = (cy - fy + P_N / 2) % P_N - P_N / 2
+        th = np.radians(ang)
+        slab = plane.Slab(P_LO, P_L, P_C, e, sc)
+        # direction of travel in the fine world (group velocity direction)
+        g = plane._grad(lambda a, b: plane._omega(plane._lam_fine(a, b), P_DT), k0 * np.cos(th), k0 * np.sin(th))
+        d = g / np.linalg.norm(g)
+        along, across = dx * d[0] + dy * d[1], -dx * d[1] + dy * d[0]
+        p_al, p_ac = plane.predict_shift(k0, th, slab, P_DT)
+        rows.append([sc, e, k0, ang, along, p_al, across, p_ac])
+    _write("plane_angles.csv", ["scheme", "edges", "k0", "angle_deg", "along_sim", "along_theory",
+                                "across_sim", "across_theory"], rows)
+    fig, ax = plt.subplots(1, 2, figsize=(11.5, 4.4), sharex=True)
+    colors = {"second/linear": "#c0392b", "second/patched": "#e67e22", "matched/patched": "#1e8449"}
+    labels = {"second/linear": "2nd-order, linear edges", "second/patched": "2nd-order, patched edges",
+              "matched/patched": "matched, patched edges"}
+    for sc, e in P_SIMS:
+        key = f"{sc}/{e}"
+        for k0, mk, ls in ((0.2, "o", "-"), (0.1, "s", "--")):
+            sub = sorted([r for r in rows if r[0] == sc and r[1] == e and r[2] == k0], key=lambda r: r[3])
+            angs = [r[3] for r in sub]
+            for a_, i_s, i_t in ((ax[0], 4, 5), (ax[1], 6, 7)):
+                a_.plot(angs, [r[i_s] for r in sub], mk, color=colors[key], ms=5,
+                        label=f"{labels[key]}, wavelength {2*np.pi/k0:.0f}" if a_ is ax[0] else None)
+                a_.plot(angs, [r[i_t] for r in sub], ls, color=colors[key], lw=1)
+    ax[0].set_ylabel("cells (negative = behind)")
+    ax[0].set_title("How far behind the beam falls", fontsize=10)
+    ax[1].set_ylabel("cells (positive = to the left of travel)")
+    ax[1].set_title("How far the beam is pushed sideways", fontsize=10)
+    for a_ in ax:
+        a_.set_xlabel("angle between beam and slab normal (degrees)")
+        a_.axhline(0, color="grey", lw=0.6)
+    ax[0].legend(fontsize=7)
+    fig.suptitle("A beam crossing an unwatched slab in 2D: points = simulation, lines = ray theory", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(OUT / "plane_angles.png", dpi=140)
+    plt.close(fig)
+    return rows
+
+
+def _face_task(args):
+    L, ang, scheme = args
+    th = np.radians(ang)
+    target = P_LO + L + 200
+    steps = int((target - P_START) / (np.cos(th) * 0.95) / P_DT)
+    slab = plane.Slab(P_LO, L, P_C, "patched", "matched")
+    bp, bn = plane.beam(P_N, 0.1, th, (P_START, P_N / 2), P_SIGPAR, P_SIGPERP, P_DT)
+    fu = plane.run(bp, bn, slab, steps, P_DT, lazy=(scheme != "fine"))
+    return args, plane.beam_centroid(fu[0], fu[1], P_LO + L + 20)
+
+
+def plane_face_check():
+    """E9b: is the leftover oblique-angle offset of the matched scheme from the
+    faces or from the bulk? Run slabs 128 and 512 cells thick; a face effect
+    does not grow with thickness."""
+    from multiprocessing import Pool
+    tasks = [(L, a, sc) for L in (128, 512) for a in (45, 60) for sc in ("fine", "matched")]
+    with Pool(2) as pool:
+        res = dict(pool.map(_face_task, tasks))
+    rows = []
+    for L in (128, 512):
+        for ang in (45, 60):
+            (fx, fy), (cx, cy) = res[(L, ang, "fine")], res[(L, ang, "matched")]
+            th = np.radians(ang)
+            dx, dy = cx - fx, (cy - fy + P_N / 2) % P_N - P_N / 2
+            rows.append([L, ang, dx * np.cos(th) + dy * np.sin(th), -dx * np.sin(th) + dy * np.cos(th)])
+    _write("plane_face_check.csv", ["slab_thickness", "angle_deg", "along_sim", "across_sim"], rows)
+    return rows
+
+
 def cost_to_hide():
     """E7: how fine must the grid be to pass both tests, and what does it cost?
 
@@ -541,7 +646,7 @@ def cost_to_hide():
 
 
 def main():
-    for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, scheme_compare, hide_round, hide_by_wavelength, cost_to_hide):
+    for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, scheme_compare, hide_round, hide_by_wavelength, plane_angles, plane_face_check, cost_to_hide):
         rows = fn()
         print(f"== {fn.__name__}")
         for r in rows[:40]:

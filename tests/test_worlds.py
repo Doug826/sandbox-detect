@@ -144,3 +144,28 @@ def test_matched_scheme_sim_matches_general_solver_and_c():
     E = np.sum(f[d_down][0] ** 2)
     assert np.sum((pd - z[d_down][0]) ** 2) < 1e-6 * E
     assert np.sum((pu - (z[1200][0] - f[1200][0])) ** 2) < 1e-6 * E
+
+
+def test_plane_c_matches_numpy():
+    from simdetect import plane
+    rng = np.random.default_rng(0)
+    for edges, scheme in (("linear", "second"), ("patched", "matched")):
+        slab = plane.Slab(24, 40, 4, edges, scheme)
+        n = 96
+        bp, bn = plane.beam(n, 0.3, 0.4, (12, 30), 6, 10, 0.5)
+        a = plane.run(bp, bn, slab, 60, 0.5)
+        b = plane.run_numpy(bp, bn, slab, 60, 0.5)
+        assert np.allclose(a[1], b[1], atol=1e-10)
+
+
+def test_plane_with_uniform_y_reproduces_1d_ring():
+    from simdetect import plane, fast
+    for edges, scheme in (("linear", "second"), ("patched", "matched")):
+        n, lo, L, c = 256, 64, 96, 4
+        up1, now1 = w.wave_packet(n, 0.2, 12, 30, 0.5)
+        slab = plane.Slab(lo, L, c, edges, scheme)
+        a = plane.run(np.repeat(up1[:, None], n, 1), np.repeat(now1[:, None], n, 1), slab, 300, 0.5)
+        reg = w.LazyRegion(lo, L, c, edges, scheme)
+        tr, _ = fast.simulate(up1, now1, reg, 300, 0.5, "lazy", buffer=10, detectors=tuple(range(n)))
+        ring_final = np.array([tr[d][0][-1] for d in range(n)])
+        assert np.allclose(a[1][:, 7], ring_final, atol=1e-10)
