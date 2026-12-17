@@ -169,3 +169,12 @@ def test_plane_with_uniform_y_reproduces_1d_ring():
         tr, _ = fast.simulate(up1, now1, reg, 300, 0.5, "lazy", buffer=10, detectors=tuple(range(n)))
         ring_final = np.array([tr[d][0][-1] for d in range(n)])
         assert np.allclose(a[1][:, 7], ring_final, atol=1e-10)
+
+
+def test_plane_recording_matches_final_column():
+    from simdetect import plane
+    slab = plane.Slab(24, 40, 4, "patched", "second")
+    bp, bn = plane.beam(96, 0.3, 0.4, (12, 30), 6, 10, 0.5)
+    a, b, rd, ru = plane.run(bp, bn, slab, 50, 0.5, record=(80, 10))
+    assert np.allclose(rd[-1], b[80]) and np.allclose(ru[-1], b[10])
+    assert np.allclose(rd[-2], a[80])

@@ -8,7 +8,8 @@
      x axis: the same coarse operator, except on the two faces (x = lo, lo+L),
              where the fine 3-point stencil is used, scaled by edge_scale
              (1 = linear edges, 2/(1+c) = patched).
-   Runs `steps` steps in place on u_prev, u. */
+   Runs `steps` steps in place on u_prev, u. If rec_down / rec_up are not NULL,
+   column x_down / x_up (all y) is recorded after every step (steps x n). */
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,7 +33,8 @@ static void project(double *u, int n, int lo, int L, int c) {
 }
 
 void plane_sim(double *u_prev, double *u, int n, int steps, double dt,
-               int lo, int L, int c, double a1, double a2, double edge_scale, int lazy) {
+               int lo, int L, int c, double a1, double a2, double edge_scale, int lazy,
+               int x_down, int x_up, double *rec_down, double *rec_up) {
     double *un = malloc(sizeof(double) * (size_t)n * n);
     double dt2 = dt * dt;
     if (lazy && c > 1) { project(u, n, lo, L, c); project(u_prev, n, lo, L, c); }
@@ -68,6 +70,8 @@ void plane_sim(double *u_prev, double *u, int n, int steps, double dt,
         }
         memcpy(u_prev, u, sizeof(double) * (size_t)n * n);
         memcpy(u, un, sizeof(double) * (size_t)n * n);
+        if (rec_down) memcpy(rec_down + (size_t)t * n, u + (size_t)x_down * n, sizeof(double) * n);
+        if (rec_up) memcpy(rec_up + (size_t)t * n, u + (size_t)x_up * n, sizeof(double) * n);
     }
     free(un);
 }

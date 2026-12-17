@@ -625,6 +625,123 @@ def plane_face_check():
     return rows
 
 
+D_ANGLES = [0, 30, 60]
+D_SIMS = [("second", "patched"), ("matched", "patched")]
+D_Z = stats.norm.isf(ALPHA / 2)          # two-sided test at alpha 0.01
+
+
+def _detect_task(args):
+    k0, ang, scheme = args
+    th = np.radians(ang)
+    x_down, x_up = P_LO + P_L + 150, P_LO - 150
+    reach = max(x_down + 150 - P_START, (P_LO + P_L - P_START) + (P_LO + P_L - x_up) + 150)
+    steps = int(reach / (np.cos(th) * 0.95) / P_DT)
+    slab = plane.Slab(P_LO, P_L, P_C, "patched", "second" if scheme == "fine" else scheme)
+    bp, bn = plane.beam(P_N, k0, th, (P_START, P_N / 2), P_SIGPAR, P_SIGPERP, P_DT)
+    _, _, rd, ru = plane.run(bp, bn, slab, steps, P_DT, lazy=(scheme != "fine"), record=(x_down, x_up))
+    return args, rd.astype(np.float32), ru.astype(np.float32)
+
+
+def _threshold(proj_norm):
+    """Probe amplitude caught half the time when the unit-probe signal, projected
+    on the observer's template, has this norm (noise 0.05/sample, 20 repeats)."""
+    if proj_norm <= 0:
+        return np.inf
+    return float(D_Z * NOISE * np.sqrt(2.0 / REPEATS) / proj_norm)
+
+
+def plane_detect():
+    """E10: how faint must a beam be before an observer misses the 2D slab?
+
+    The slab is always coarse; the world is linear, so one unit-amplitude run
+    gives the distortion at every amplitude. For each observer, the probe
+    amplitude at which it is caught half the time (two-sided, alpha 0.01,
+    white noise 0.05 per sample, 20 repeats). In the render-on-activity
+    picture this is the threshold the simulator must stay under; in 1D with
+    no background the measured threshold matched this kind of calculation.
+
+    Observers, all on a line of detectors across the beam downstream unless
+    noted:
+      optimal      knows the exact distortion; downstream line plus an
+                   upstream line for echoes
+      delay        fits only a shift of the beam along its travel
+      sideways     fits only a shift of the beam across its travel
+      one detector knows the exact distortion, but has a single detector
+                   where the beam crosses the downstream line (like 1D)
+    """
+    from multiprocessing import Pool
+    tasks = [(k0, a, "fine") for k0 in P_KS for a in D_ANGLES]
+    tasks += [(k0, a, sc) for sc, _ in D_SIMS for k0 in P_KS for a in D_ANGLES]
+    with Pool(2) as pool:
+        res = {r[0]: (r[1].astype(float), r[2].astype(float)) for r in pool.map(_detect_task, tasks)}
+    rows = []
+    for sc, e in D_SIMS:
+        for k0 in P_KS:
+            for ang in D_ANGLES:
+                th = np.radians(ang)
+                fd, fu = res[(k0, ang, "fine")]
+                ld, lu = res[(k0, ang, sc)]
+                dd, du = ld - fd, lu - fu
+                g = plane._grad(lambda a_, b_: plane._omega(plane._lam_fine(a_, b_), P_DT),
+                                k0 * np.cos(th), k0 * np.sin(th))
+                v = np.linalg.norm(g)
+                dt_u = np.gradient(fd, P_DT, axis=0)
+                dy_u = (np.roll(fd, -1, 1) - np.roll(fd, 1, 1)) / 2
+                t_al = dt_u / v
+                t_ac = -np.tan(th) * dt_u / v - dy_u / np.cos(th)
+                proj = lambda d, t: float(abs(np.sum(d * t)) / np.sqrt(np.sum(t * t)))
+                shift_al = float(np.sum(dd * t_al) / np.sum(t_al * t_al))
+                shift_ac = float(np.sum(dd * t_ac) / np.sum(t_ac * t_ac))
+                ycen = int(np.argmax(np.sum(fd**2, 0)))
+                th_opt = _threshold(np.sqrt(np.sum(dd**2) + np.sum(du**2)))
+                th_down = _threshold(np.sqrt(np.sum(dd**2)))
+                th_echo = _threshold(np.sqrt(np.sum(du**2)))
+                th_al = _threshold(proj(dd, t_al))
+                th_ac = _threshold(proj(dd, t_ac)) if ang > 0 else np.inf
+                th_one = _threshold(np.sqrt(np.sum(dd[:, ycen] ** 2)))
+                rows.append([sc, e, k0, ang, th_opt, th_down, th_echo, th_al, th_ac, th_one,
+                             shift_al, shift_ac])
+    # 1D comparison: single probe, single detector, optimal template, same noise rule
+    for sc, e in D_SIMS:
+        _, _, _, _, _, snorm, _ = _hide_setup(e, sc)
+        for k0 in P_KS:
+            if k0 in snorm:
+                rows.append([sc, e, k0, "1D", _threshold(snorm[k0]), "", "", "", "", "", "", ""])
+    _write("plane_detect.csv", ["scheme", "edges", "k0", "angle_deg", "threshold_optimal",
+                                "threshold_downstream_only", "threshold_echo_only",
+                                "threshold_delay_fit", "threshold_sideways_fit",
+                                "threshold_one_detector", "fitted_shift_along",
+                                "fitted_shift_across"], rows)
+    _detect_figure([r for r in rows if r[3] != "1D"])
+    return rows
+
+
+def _detect_figure(rows):
+    fig, axs = plt.subplots(1, 2, figsize=(11.5, 4.6), sharey=True)
+    obs = [(4, "optimal (both lines)", "#1e8449", "o-"), (7, "delay fit", "#2e86c1", "s--"),
+           (8, "sideways fit", "#8e44ad", "^--"), (9, "optimal, one detector", "#7f8c8d", "d:")]
+    for a_, (sc, e) in zip(axs, D_SIMS):
+        for k0, alpha_ in ((0.2, 1.0), (0.1, 0.45)):
+            sub = sorted([r for r in rows if r[0] == sc and r[2] == k0], key=lambda r: r[3])
+            for idx, lab, col, sty in obs:
+                xs = [r[3] for r in sub if np.isfinite(r[idx])]
+                ys = [r[idx] for r in sub if np.isfinite(r[idx])]
+                a_.plot(xs, ys, sty, color=col, alpha=alpha_, ms=5,
+                        label=f"{lab}, wavelength {2*np.pi/k0:.0f}" if a_ is axs[0] else None)
+        a_.set_yscale("log")
+        a_.set_xticks(D_ANGLES)
+        a_.set_xlabel("angle between beam and slab normal (degrees)")
+        a_.set_title({"second": "2nd-order scheme", "matched": "Matched scheme"}[sc] + ", patched edges",
+                     fontsize=10)
+    axs[0].set_ylabel("probe strength caught half the time\n(probe peak 1; noise 0.05/sample)")
+    axs[0].legend(fontsize=6.8, ncol=2, loc="upper left")
+    fig.suptitle("How faint a beam must be to cross an unwatched slab unnoticed (lower = easier to catch)",
+                 fontsize=11)
+    fig.tight_layout()
+    fig.savefig(OUT / "plane_detect.png", dpi=140)
+    plt.close(fig)
+
+
 def cost_to_hide():
     """E7: how fine must the grid be to pass both tests, and what does it cost?
 
@@ -646,7 +763,7 @@ def cost_to_hide():
 
 
 def main():
-    for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, scheme_compare, hide_round, hide_by_wavelength, plane_angles, plane_face_check, cost_to_hide):
+    for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, scheme_compare, hide_round, hide_by_wavelength, plane_angles, plane_face_check, plane_detect, cost_to_hide):
         rows = fn()
         print(f"== {fn.__name__}")
         for r in rows[:40]:

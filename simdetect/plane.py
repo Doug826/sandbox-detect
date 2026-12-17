@@ -20,7 +20,8 @@ def _load():
     D = np.ctypeslib.ndpointer(np.float64, flags="C_CONTIGUOUS")
     lib.plane_sim.argtypes = [D, D, ctypes.c_int, ctypes.c_int, ctypes.c_double,
                               ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_double,
-                              ctypes.c_double, ctypes.c_double, ctypes.c_int]
+                              ctypes.c_double, ctypes.c_double, ctypes.c_int,
+                              ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
     return lib
 
 
@@ -37,16 +38,26 @@ class Slab:
         self.edges, self.scheme = edges, scheme
 
 
-def run(u_prev, u, slab, steps, dt, lazy=True):
-    """Return (u_prev, u) after `steps` steps. Inputs are not modified."""
+def run(u_prev, u, slab, steps, dt, lazy=True, record=None):
+    """Return (u_prev, u) after `steps` steps. Inputs are not modified.
+
+    record=(x_down, x_up) also returns the field on those two columns after
+    every step, as two (steps x n) arrays.
+    """
     n = u.shape[0]
     if u.shape != (n, n) or n % slab.c or slab.lo < 2 * slab.c or slab.lo + slab.L + 2 * slab.c >= n:
         raise ValueError("grid must be square, n a multiple of c, slab inside with margin")
     a = np.ascontiguousarray(u_prev, float).copy()
     b = np.ascontiguousarray(u, float).copy()
+    if record is None:
+        _lib.plane_sim(a, b, n, steps, dt, slab.lo, slab.L, slab.c, slab.a1, slab.a2,
+                       slab.edge_scale, int(lazy), 0, 0, None, None)
+        return a, b
+    rd = np.zeros((steps, n)); ru = np.zeros((steps, n))
     _lib.plane_sim(a, b, n, steps, dt, slab.lo, slab.L, slab.c, slab.a1, slab.a2,
-                   slab.edge_scale, int(lazy))
-    return a, b
+                   slab.edge_scale, int(lazy), int(record[0]), int(record[1]),
+                   rd.ctypes.data, ru.ctypes.data)
+    return a, b, rd, ru
 
 
 def run_numpy(u_prev, u, slab, steps, dt, lazy=True):

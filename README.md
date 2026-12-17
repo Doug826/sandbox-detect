@@ -134,7 +134,34 @@ velocity. A wave uniform along the slab reproduces the 1D ring to 1e-10.
   four times thicker, so it comes from the faces at oblique incidence, where values along the
   face between kept points are interpolated. Ray theory does not model it. With linear edges the
   simulation sits up to 5 cells from ray theory, which includes only the 1D edge offset.
-- A hiding round in 2D has not been run yet, so how detectable these shifts are is open.
+
+**How detectable the 2D slab is (E10, `plane_detect.png`, `plane_detect.csv`).** The slab is
+kept coarse and each beam is run once at unit strength. Because the world is linear, that
+gives the distortion at every strength, and the probe strength each observer catches half the
+time (two-sided, alpha 0.01, noise 0.05 per sample, 20 repeats). In the render-on-activity
+picture this is the threshold the simulator has to stay under. In 1D with no background the
+measured hiding threshold matched this kind of calculation, so the adaptive trigger was not
+simulated in 2D. Four observers: one that knows the exact distortion and watches a line of
+detectors downstream plus one upstream for echoes; one that only fits a delay of the beam; one
+that only fits a sideways shift; and one that knows the distortion but has a single detector,
+like the 1D setup.
+
+- With a line of detectors the observer catches the slab with much fainter probes than in 1D.
+  For the second-order scheme at wavelength 31 the threshold is 0.00036 head on, against 0.005
+  for the 1D single-probe equivalent. Most of that gain is simply more data: a single detector
+  in 2D gives 0.004, close to 1D, and the beam covers on the order of a hundred detectors.
+- A generic observer that only fits a delay, without knowing what shortcut to expect, does
+  nearly as well as the optimal one for the second-order scheme (0.0005 head on).
+- Fitting a sideways shift is a weaker test than fitting a delay in every case, by 3 to 30x,
+  even at 60 degrees where the beam is pushed far sideways. The bend is real but not the best
+  tell.
+- Steep angles undo the matched scheme. At wavelength 63 it hides 9x better than the
+  second-order scheme head on (0.020 vs 0.0023), but at 60 degrees the two are about equal
+  (0.0016 vs 0.0018). The faces' oblique-incidence offset is what gives it away, so in 2D the
+  smarter interior buys almost nothing against an observer who sends beams at an angle. Head
+  on, the echo is its stronger tell.
+- Not covered: background noise, a simulated trigger, corners of a finite region, and
+  correlations between detectors. Each detector's noise is taken as independent.
 
 **Cost to hide a grid (E7, `cost_to_hide.csv`).** Taking the stronger of the two tests, and a
 5-point stencil: 10x lower instrument noise needs about 31.6x more compute (a^-3, time step
@@ -151,7 +178,7 @@ and change these numbers; not tested.
 Needs gcc: the ring simulation runs in C (`csrc/ring.c`), compiled on first use. A numpy
 version (`worlds.simulate`) is kept and tested to agree with it, including many switches and
 buffers that wrap the ring. Tables and figures land in `results/`. The full run takes about
-45 minutes on two cores, almost all of it the hiding round. The exact predictions for the
+50 minutes on two cores, almost all of it the hiding round. The exact predictions for the
 matched scheme are cached in `results/.cache/`.
 
 ## Layout
@@ -164,7 +191,7 @@ matched scheme are cached in `results/.cache/`.
 - `simdetect/plane.py` - the 2D world with a low-detail slab, its C wrapper, and ray theory
 - `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
 - `simdetect/experiments.py` - all sweeps
-- `tests/` - 17 checks
+- `tests/` - 18 checks
 
 ## Known limits
 
