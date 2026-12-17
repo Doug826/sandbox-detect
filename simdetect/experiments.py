@@ -11,6 +11,7 @@ from scipy import stats
 
 from . import fast
 from . import plane
+from . import realdata
 from . import observers as ob
 from . import worlds as w
 
@@ -742,6 +743,138 @@ def _detect_figure(rows):
     plt.close(fig)
 
 
+G_ORDERS = [2, 4, 6, 8]
+G_CS = [2, 3, 4, 6, 8]
+G_LS = [288, 1152]
+G_KS = [0.05, 0.1, 0.2, 0.4]
+
+
+def _law_task(args):
+    order, c, L, k0 = args
+    region = w.LazyRegion(LO, L, c, "patched", f"order{order}")
+    sim, _, nd, nu, E = _lazy_case(k0, c, L, edges="patched", scheme=f"order{order}", predict=False)
+    phi = w.bulk_phase(k0, region)
+    return [order, c, L, k0, k0 * c / np.pi, phi if phi is not None else np.nan,
+            sim["down"] / E, sim["up"] / E, E]
+
+
+def general_law():
+    """E11: one number predicts how much a low-detail stretch gives away.
+
+    Law: the crossing wave's distortion energy, as a fraction of the probe's,
+    is D = 2 (1 - cos phi), where phi = L (q - k) is the phase error built up
+    over the stretch (q = wavenumber the coarse scheme gives a wave of fine
+    wavenumber k). A probe of peak amplitude A is caught half the time when
+    A sqrt(E1 D) = z sigma sqrt(2 / R), E1 = energy of a unit probe.
+    Tested over 4 scheme orders x 5 coarsenings x 2 lengths x 4 wavelengths,
+    patched edges. Waves the stretch cannot carry (k c > about pi) are listed
+    as blocked.
+    """
+    from multiprocessing import Pool
+    tasks = [(o, c, L, k) for o in G_ORDERS for c in G_CS for L in G_LS for k in G_KS]
+    with Pool(2) as pool:
+        rows = pool.map(_law_task, tasks)
+    for r in rows:
+        r.append(2 * (1 - np.cos(r[5])) if np.isfinite(r[5]) else np.nan)
+    # edge echo: fit one constant on the order-8 runs, then test on all the others
+    fit = [r for r in rows if r[0] == 8 and np.isfinite(r[5]) and r[4] < 0.5]
+    kappa = float(np.exp(np.mean([np.log(r[7] / (r[3] ** 4 * (r[1] ** 2 - 1) ** 2)) for r in fit])))
+    for r in rows:
+        echo_law = kappa * r[3] ** 4 * (r[1] ** 2 - 1) ** 2
+        r += [echo_law, (r[9] + echo_law) if np.isfinite(r[5]) else np.nan, r[6] + r[7]]
+    _write("general_law.csv", ["order", "coarsen", "length", "k0", "k_c_over_pi", "phase_error",
+                               "crossing_distortion_sim", "echo_over_E_sim", "unit_probe_energy",
+                               "crossing_distortion_law", "echo_law", "total_law", "total_sim"], rows)
+    (OUT / "general_law_constant.txt").write_text(f"{kappa:.6g}\n")
+    fig, ax = plt.subplots(1, 2, figsize=(11.5, 4.5))
+    cols = {2: "#c0392b", 4: "#e67e22", 6: "#2e86c1", 8: "#1e8449"}
+    for o in G_ORDERS:
+        sub = [r for r in rows if r[0] == o and np.isfinite(r[5]) and r[4] < 0.5 and abs(r[5]) < 1]
+        ax[0].plot([r[11] for r in sub], [r[12] for r in sub], "o", ms=4, color=cols[o],
+                   label=f"order {o}", alpha=0.8)
+    ax[0].plot([1e-7, 3], [1e-7, 3], "k-", lw=1, label="law = simulation")
+    ax[0].set_xscale("log"); ax[0].set_yscale("log")
+    ax[0].set_xlabel("law: 2(1 - cos phase) + edge echo")
+    ax[0].set_ylabel("simulated distortion energy / probe energy")
+    ax[0].set_title("Crossing wave plus echoes, every simulator tested", fontsize=10)
+    ax[0].legend(fontsize=8)
+    nyq = nyquist_fraction()
+    for tol, ls, col in ((0.003, "-", "#1b2631"), (0.03, "--", "#566573"), (0.3, ":", "#99a3a4")):
+        sub = [r for r in nyq if r[1] == tol]
+        ax[1].plot([r[0] for r in sub], [r[2] for r in sub], "o" + ls, color=col, ms=4,
+                   label=f"interior only, error allowed {tol:g} rad")
+        k_edge = np.sqrt(tol / (np.sqrt(kappa) * 15))          # echo amplitude = tol, c = 4
+        ax[1].axhline(min(k_edge * 4 / np.pi, 1), color=col, lw=0.8, ls=ls)
+    ax[1].axhline(1.0, color="#c0392b", lw=1)
+    ax[1].text(2.2, 1.02, "sampling limit: 2 kept points per wavelength", fontsize=8, color="#c0392b")
+    ax[1].text(9.5, 0.03, "flat lines: cap set by the edges", fontsize=8, color="#566573")
+    ax[1].set_ylim(0, 1.1)
+    ax[1].set_xlabel("order of the simulator's low-detail scheme")
+    ax[1].set_ylabel("shortest hidden wave, fraction of sampling limit")
+    ax[1].set_title("What a better interior scheme can and cannot buy (c = 4)", fontsize=10)
+    ax[1].legend(fontsize=7.5, loc="upper left", bbox_to_anchor=(0.0, 0.93))
+    fig.tight_layout()
+    fig.savefig(OUT / "general_law.png", dpi=140)
+    plt.close(fig)
+    return rows
+
+
+def nyquist_fraction():
+    """Largest k c / pi whose phase error over L = 1152 stays under a tolerance,
+    for c = 4 and scheme orders 2 to 16. From the dispersion relation only."""
+    rows = []
+    ks = np.linspace(0.002, np.pi / 4, 800)
+    for order in range(2, 18, 2):
+        region = w.LazyRegion(LO, 1152, 4, "patched", f"order{order}")
+        ph = np.array([abs(v) if (v := w.bulk_phase(k, region)) is not None else np.inf for k in ks])
+        for tol in (0.003, 0.03, 0.3):
+            bad = np.where(ph > tol)[0]
+            kmax = ks[bad[0] - 1] if len(bad) and bad[0] > 0 else (ks[-1] if not len(bad) else 0.0)
+            rows.append([order, tol, kmax * 4 / np.pi])
+    _write("nyquist_fraction.csv", ["order", "phase_tolerance_rad", "hidden_band_fraction_of_nyquist"], rows)
+    return rows
+
+
+def real_bounds():
+    """E12: what a real photon-timing limit says about unwatched space."""
+    rows = realdata.table()
+    _write("real_bounds.csv", ["reference_photon_energy_GeV", "scheme_order", "max_grid_spacing_m"], rows)
+    return rows
+
+
+def critical_background():
+    """E13: background level above which hiding with savings should stop.
+
+    Predicted: where the background's peak (5.0 x rms over a run) meets the
+    threshold that is caught half the time. Measured: the highest background
+    in hide_round.csv with any point that saved compute and was caught less
+    than half the time, and the next level up, where none did.
+    """
+    import csv as _csv
+    th = list(_csv.DictReader(open(OUT / "hide_theory.csv")))
+    hr = list(_csv.DictReader(open(OUT / "hide_round.csv")))
+    rows = []
+    for name in sorted({r["edges"] for r in th}):
+        sub = sorted([(float(r["background_rms"]), float(r["theta_caught_half_the_time"]),
+                       float(r["background_peak_over_run"])) for r in th if r["edges"] == name])
+        b_c = None
+        for (b0, t0, p0), (b1, t1, p1) in zip(sub, sub[1:]):
+            if p0 <= t0 and p1 > t1:
+                f = (t0 - p0) / ((t0 - p0) + (p1 - t1))
+                b_c = float(np.exp(np.log(max(b0, 1e-5)) + f * (np.log(b1) - np.log(max(b0, 1e-5)))))
+        bgs = sorted({float(r["background_rms"]) for r in hr if r["edges"] == name})
+        okb = [b for b in bgs if any(r["edges"] == name and float(r["background_rms"]) == b
+                                     and float(r["saved_fraction_background_only"]) > 0.05
+                                     and float(r["caught_prob_mean"]) < 0.5 for r in hr)]
+        last = max(okb) if okb else 0.0
+        nxt = min([b for b in bgs if b > last], default=float("nan"))
+        rows.append([name, b_c, last, nxt])
+    _write("critical_background.csv", ["simulator", "predicted_critical_background_rms",
+                                       "measured_highest_with_hidden_savings",
+                                       "measured_next_level_with_none"], rows)
+    return rows
+
+
 def cost_to_hide():
     """E7: how fine must the grid be to pass both tests, and what does it cost?
 
@@ -763,7 +896,7 @@ def cost_to_hide():
 
 
 def main():
-    for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, scheme_compare, hide_round, hide_by_wavelength, plane_angles, plane_face_check, plane_detect, cost_to_hide):
+    for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, scheme_compare, hide_round, hide_by_wavelength, plane_angles, plane_face_check, plane_detect, general_law, real_bounds, critical_background, cost_to_hide):
         rows = fn()
         print(f"== {fn.__name__}")
         for r in rows[:40]:

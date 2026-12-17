@@ -178,3 +178,37 @@ def test_plane_recording_matches_final_column():
     a, b, rd, ru = plane.run(bp, bn, slab, 50, 0.5, record=(80, 10))
     assert np.allclose(rd[-1], b[80]) and np.allclose(ru[-1], b[10])
     assert np.allclose(rd[-2], a[80])
+
+
+def test_high_order_scheme_c_numpy_and_solver_agree():
+    from simdetect import fast
+    reg = w.LazyRegion(1600, 576, 4, "patched", "order8")
+    assert abs(w.LazyRegion(1600, 576, 4, "patched", "matched").a2 - (1 - 16) / (12 * 256)) < 1e-12
+    d_down = reg.hi + 600
+    up, now = w.wave_packet(8192, 0.2, 120, 600, 0.5)
+    steps = int((2 * 576 + 1400 + 900) / 0.5)
+    f, _ = fast.simulate(up, now, reg, steps, 0.5, "fine", detectors=(1200, d_down))
+    z, _ = fast.simulate(up, now, reg, steps, 0.5, "lazy", detectors=(1200, d_down))
+    zn, _ = w.simulate(up, now, reg, steps, 0.5, "lazy", detectors=(1200, d_down))
+    assert np.allclose(z[d_down], zn[d_down], atol=1e-9)
+    pd, pu = w.predict_lazy_traces(f[d_down][0], f[1200][0], reg, 1200, 0.5)
+    E = np.sum(f[d_down][0] ** 2)
+    assert np.sum((pd - z[d_down][0]) ** 2) < 1e-5 * E
+
+
+def test_bulk_phase_leading_orders():
+    k, L = 0.05, 1152
+    for c in (2, 4):
+        p2 = w.bulk_phase(k, w.LazyRegion(1600, L, c, "patched", "second"))
+        assert abs(p2 - L * k**3 * (c**2 - 1) / 24) < 0.03 * abs(p2)
+        p4 = w.bulk_phase(k, w.LazyRegion(1600, L, c, "patched", "matched"))
+        assert abs(p4 - L * k**5 * (4 * c**2 - 1) * (c**2 - 1) / 720) < 0.05 * abs(p4)
+
+
+def test_real_bound_second_order_matches_closed_form():
+    from simdetect import realdata as rd
+    import math
+    closed = math.sqrt(12) * rd.HBARC_GEV_M / rd.EQG2_GEV
+    for e in (300.0, 5000.0):
+        assert abs(rd.spacing_bound(2, e) - closed) < 1e-6 * closed
+    assert rd.spacing_bound(4, 1000.0) < rd.spacing_bound(8, 1000.0) < rd.sampling_bound(1000.0)

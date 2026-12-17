@@ -19,7 +19,77 @@ wavelength). On the ring they compare runs with the stretch watched (full detail
 unwatched. Control worlds check false alarms: an exact continuum, and an "odd but exact"
 world whose wave speed really does depend on direction, with no grid behind it.
 
-## Results
+## What is new here and what is not
+
+Not new: that a grid makes wave speed depend on direction and wavelength, and that a join
+between fine and coarse grids delays and reflects waves. That is standard numerical analysis
+(for example Trefethen, "Group velocity in finite difference schemes", SIAM Review 1982), and
+Beane, Davoudi and Savage (arXiv:1210.1847) already proposed looking for a simulation's grid
+from inside through direction-dependent effects on cosmic rays. Experiments E1-E5, E7 and E8
+below check that known theory against observers and build the tools.
+
+New, as far as the literature review behind this project found: treating detection as a
+controlled game between a simulator that saves compute and observers with noisy instruments,
+and measuring where the simulator gets caught. The headline results are the general law (E11),
+the hiding rounds (E6, E10), and the translation to real photon-timing data (E12).
+
+## Headline results
+
+**A general law for what a low-detail region gives away (E11, `general_law.png`,
+`general_law.csv`).** Three things limit a simulator, and each has a different cure.
+
+1. *Interior error.* A wave crossing the region picks up a phase error phi = L (q - k), where q
+   is the wavenumber the coarse scheme gives it. The distortion energy, as a fraction of the
+   probe's, is 2 (1 - cos phi). For small errors phi = L k^(p+1) G_p(c) for a scheme of order p,
+   with G_2 = (c^2 - 1) / 24 and G_4 = (4c^2 - 1)(c^2 - 1) / 720. A higher-order scheme cures it.
+2. *Edges.* The joins send back echoes with energy 0.0178 k^4 (c^2 - 1)^2 of the probe's (one
+   constant, fitted on the order-8 runs). This does not depend on the interior scheme or the
+   region's length, so it sets a floor that a better interior cannot lower. Only better joins can.
+3. *Sampling.* A region keeping one point in c cannot carry waves shorter than 2c cells at all.
+   Those are reflected whole. No scheme cures this; the simulator has to keep more points.
+
+A probe of peak strength A is caught half the time when A sqrt(E1 D) = z sigma sqrt(2 / R),
+where D is the sum of 1 and 2, E1 the energy of a unit probe, sigma the noise per sample, R the
+number of repeats and z the test's critical value. Tested on 160 simulators (orders 2 to 8,
+c from 2 to 8, two lengths, four wavelengths): for orders 2, 4 and 6, which the constant was
+not fitted on, simulation is within 25% of the law in 79 of 81 cases with small phase error
+below half the sampling limit, and within 2x in all of them. The 12 waves past the sampling
+limit were reflected whole, as predicted. The right panel of the figure shows the consequence
+for c = 4: going from order 2 to order 16 raises the hidden band from 2-9% to 42-58% of the
+sampling limit on interior error alone, but the edges cap it at 5-50% depending on how much
+error the observer can see.
+
+**Where hiding stops (E13, `critical_background.csv`).** A render-on-activity simulator only
+saves compute if the background's peaks stay under its trigger, and is only hidden if the
+trigger stays under what observers can detect. Setting those equal predicts a critical
+background rms of about 0.001 in the 1D setup (detector noise 0.05). Measured, hidden savings
+lasted to 0.003-0.01 and were gone by 0.01-0.03, so the prediction is right to within an order
+of magnitude and errs low, because the trigger often happens to fire while a probe crosses.
+
+**What real data say (E12, `real_bounds.csv`, `simdetect/realdata.py`).** LHAASO's timing of
+photons from GRB 221009A limits energy-dependent light speed (arXiv:2402.06009; quadratic
+limit above 6e-8 Planck energies). If a simulator carried that light across unwatched
+intergalactic space as a field on a grid, the same limit bounds the grid spacing h:
+
+| Simulator's scheme | Largest allowed spacing |
+| --- | --- |
+| order 2 | 9e-28 m |
+| order 4 | about 2e-23 m |
+| order 8 | about 3e-21 m |
+| order 16 | about 3e-20 m |
+| any scheme (sampling limit, 1 TeV photons) | 6e-19 m |
+
+Orders above 2 are evaluated at a reference photon energy of 1 TeV; from 0.3 to 5 TeV they move
+by about 2x either way. So rendering unwatched space coarsely is ruled out down to scales far
+below a proton (about 1e-15 m) for any grid-based scheme, and the bound loosens by seven orders
+of magnitude as the scheme gets smarter, the same pattern as the toy. This is an order-of-
+magnitude translation, not a reanalysis: it assumes the usual convention for the published
+limit, a grid axis along the line of sight (other directions loosen the order-2 bound by up to
+about 1.7x), and above all a simulator that moves light as a field on a grid. A simulator that
+computed arrival times analytically, or filled in a photon's history only when it is detected,
+is not touched by this.
+
+## Supporting results
 
 **Grid and time step (E1-E3, `grid_dial.png`).** Observers detect a square grid through the
 fourfold direction pattern at the rate numerical-analysis theory predicts, within Monte Carlo
@@ -185,13 +255,14 @@ matched scheme are cached in `results/.cache/`.
 
 - `simdetect/worlds.py` - dispersion relations, a full-field grid simulator that validates
   them, the ring (fine, always-coarse, render-on-activity, incoming-only and replayed
-  policies; second-order or matched coarse scheme; linear or patched edges), and the exact
+  policies; coarse scheme of any even order; linear or patched edges), and the exact
   transfer functions (closed form for the second-order scheme, general sparse solve for any)
 - `simdetect/fast.py` - the C kernel's Python wrapper
 - `simdetect/plane.py` - the 2D world with a low-detail slab, its C wrapper, and ray theory
 - `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
+- `simdetect/realdata.py` - the photon-timing translation
 - `simdetect/experiments.py` - all sweeps
-- `tests/` - 18 checks
+- `tests/` - 21 checks
 
 ## Known limits
 

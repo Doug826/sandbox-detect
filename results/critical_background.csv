@@ -1,0 +1,4 @@
+simulator,predicted_critical_background_rms,measured_highest_with_hidden_savings,measured_next_level_with_none
+linear/second,0.000948015041285993,0.003,0.01
+patched/matched,0.001333631653011872,0.01,0.03
+patched/second,0.0008923932267281948,0.01,0.03

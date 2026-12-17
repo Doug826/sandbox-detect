@@ -92,18 +92,22 @@ class LazyRegion:
     def __init__(self, lo, L, c, edges="linear", scheme="second"):
         if edges not in ("linear", "patched"):
             raise ValueError(edges)
-        if scheme not in ("second", "matched"):
+        order = {"second": 2, "matched": 4}.get(scheme)
+        if order is None and scheme.startswith("order"):
+            order = int(scheme[5:])
+        if order is None or order < 2 or order % 2:
             raise ValueError(scheme)
-        self.edges, self.scheme = edges, scheme
-        # interior coarse operator: a1 (u[i-c] + u[i+c] - 2u) + a2 (u[i-2c] + u[i+2c] - 2u)
-        # second : a1 = 1/c^2, a2 = 0 (plain coarse second difference)
-        # matched: a1, a2 chosen so its dispersion matches the fine grid's,
-        #          4 sin^2(k/2) = k^2 - k^4/12 + ..., through the k^4 term
-        if scheme == "second":
-            self.a1, self.a2 = 1.0 / c**2, 0.0
-        else:
-            self.a1 = (4 * c**2 - 1) / (3 * c**4)
-            self.a2 = (1 - c**2) / (12 * c**4)
+        self.edges, self.scheme, self.order = edges, scheme, order
+        # interior coarse operator: sum_j a_j (u[i - j c] + u[i + j c] - 2u), j = 1..m,
+        # with order = 2m. The a_j make its dispersion match the fine grid's,
+        # 4 sin^2(k/2), through the k^(2m) term: sum_j a_j (j c)^(2n) = 1, n = 1..m.
+        # "second" is m = 1 (a_1 = 1/c^2); "matched" is m = 2.
+        m = order // 2
+        A = np.array([[(j * c) ** (2 * n) for j in range(1, m + 1)] for n in range(1, m + 1)], float)
+        scale = A.max(axis=1, keepdims=True)
+        self.coef = np.linalg.solve(A / scale, np.ones(m) / scale[:, 0])
+        self.a1 = float(self.coef[0])
+        self.a2 = float(self.coef[1]) if m > 1 else 0.0
         # linear: the edge point's stencil uses one interpolated neighbour, which
         # over-weights the second derivative by (1 + c) / 2.
         # patched: proper uneven-spacing second difference, scale 2 / (1 + c).
@@ -209,9 +213,9 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None,
         if coarse.any():
             cu = u[coarse]
             lc = lap[coarse]
-            lc[:, inner] = region.a1 * (cu[:, inner - c] + cu[:, inner + c] - 2 * cu[:, inner])
-            if region.a2:
-                lc[:, inner] += region.a2 * (cu[:, inner - 2 * c] + cu[:, inner + 2 * c] - 2 * cu[:, inner])
+            lc[:, inner] = 0.0
+            for j_, a_ in enumerate(region.coef, start=1):
+                lc[:, inner] += a_ * (cu[:, inner - j_ * c] + cu[:, inner + j_ * c] - 2 * cu[:, inner])
             if region.edge_scale != 1.0:
                 for e_ in (region.lo, region.hi - 1):
                     lc[:, e_] *= region.edge_scale
@@ -322,7 +326,7 @@ def lazy_transfer_general(omega, region, dt, pad=6):
     c, lo, h = region.c, region.lo, region.hi - 1
     lam = (4 / dt**2) * np.sin(omega * dt / 2) ** 2
     k = 2 * np.arcsin(np.sqrt(lam) / 2)
-    j0, j1 = lo - 2 * c - pad, h + 2 * c + pad
+    j0, j1 = lo - len(region.coef) * c - pad, h + len(region.coef) * c + pad
     N = j1 - j0 + 1
     iR, iT = N, N + 1
     M = lil_matrix((N + 2, N + 2), dtype=complex)
@@ -342,10 +346,9 @@ def lazy_transfer_general(omega, region, dt, pad=6):
             wgt = (j - le) / c
             M[row, col(j)] = 1; M[row, col(le)] -= 1 - wgt; M[row, col(le + c)] -= wgt
         elif j in inner:
-            M[row, col(j)] += lam - 2 * region.a1 - 2 * region.a2
-            for off, a in ((c, region.a1), (2 * c, region.a2)):
-                if a:
-                    M[row, col(j - off)] += a; M[row, col(j + off)] += a
+            M[row, col(j)] += lam - 2 * float(np.sum(region.coef))
+            for j_, a in enumerate(region.coef, start=1):
+                M[row, col(j - j_ * c)] += a; M[row, col(j + j_ * c)] += a
         else:                                   # fine point or edge point
             s_ = region.edge_scale if j in (lo, h) else 1.0
             M[row, col(j)] += lam - 2 * s_
@@ -354,3 +357,25 @@ def lazy_transfer_general(omega, region, dt, pad=6):
     assert row == N + 2
     x = spsolve(M.tocsc(), b)
     return x[iT], x[iR]
+
+
+def coarse_wavenumber(k, region, dt=None):
+    """Wavenumber q inside the low-detail stretch for a wave with fine-grid
+    wavenumber k (same frequency). None if the stretch cannot carry it."""
+    from scipy.optimize import brentq
+    c = region.c
+    lam = 4 * np.sin(k / 2) ** 2
+    f = lambda q: 4 * sum(a * np.sin(j * q * c / 2) ** 2 for j, a in enumerate(region.coef, 1)) - lam
+    qs = np.linspace(1e-9, np.pi / c, 4001)
+    v = np.array([f(q) for q in qs])
+    i = np.where(np.sign(v[:-1]) != np.sign(v[1:]))[0]
+    if len(i) == 0:
+        return None
+    return brentq(f, qs[i[0]], qs[i[0] + 1])
+
+
+def bulk_phase(k, region):
+    """Accumulated phase error crossing the stretch: L (q - k). The one number
+    the general detectability law uses. Edge effects are not included."""
+    q = coarse_wavenumber(k, region)
+    return None if q is None else region.L * (q - k)

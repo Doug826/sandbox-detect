@@ -19,7 +19,7 @@ def _load():
     I = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
     lib.ring_sim.argtypes = [D, D, ctypes.c_int, ctypes.c_int, ctypes.c_double,
                              ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                             ctypes.c_double, ctypes.c_int, ctypes.c_double, ctypes.c_double, ctypes.c_double, I,
+                             ctypes.c_double, ctypes.c_int, ctypes.c_double, D, ctypes.c_int, I,
                              ctypes.c_int, D, ctypes.POINTER(ctypes.c_double),
                              ctypes.c_void_p, ctypes.c_void_p]
     return lib
@@ -40,7 +40,7 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None, buffer=200
     u_prev = np.atleast_2d(np.array(u_prev, float))
     u = np.atleast_2d(np.array(u, float))
     rows, n = u.shape
-    if not (2 * region.c <= region.lo and region.hi + 2 * region.c <= n and region.hi - region.lo + 2 * buffer < n):
+    if not (len(region.coef) * region.c <= region.lo and region.hi + len(region.coef) * region.c <= n and region.hi - region.lo + 2 * buffer < n):
         raise ValueError("region and buffers must fit inside the ring")
     if any(not (0 <= d < n) for d in detectors):
         raise ValueError("detector outside the ring")
@@ -62,7 +62,7 @@ def simulate(u_prev, u, region, steps, dt, policy="fine", theta=None, buffer=200
         s_out = sched_rec[r] if return_schedule else None
         _lib.ring_sim(a, b, n, steps, dt, region.lo, region.hi, region.c, _POL[policy],
                       float(theta if theta is not None else 0.0), buffer,
-                      region.edge_scale, region.a1, region.a2, dets, len(dets), out, ctypes.byref(cf),
+                      region.edge_scale, np.ascontiguousarray(region.coef, float), len(region.coef), dets, len(dets), out, ctypes.byref(cf),
                       s_in.ctypes.data if s_in is not None else None,
                       s_out.ctypes.data if s_out is not None else None)
         for i, d in enumerate(detectors):
