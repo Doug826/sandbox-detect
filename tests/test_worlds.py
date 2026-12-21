@@ -241,3 +241,14 @@ def test_honest_world_reads_as_predicted():
     m = bb.World("control", 5).probe(40, 0.5)
     assert abs(m["amplitude_ratio"] - 1) < 5 * m["amplitude_ratio_se"]
     assert abs(m["arrival_offset_cells"]) < 5 * m["arrival_offset_se"]
+
+
+def test_honest_world_is_clean_over_the_whole_allowed_range():
+    from simdetect import blackbox as bb
+    world = bb.World("control", 9)
+    lo, hi = bb.WAVELENGTH_RANGE
+    for wl in np.linspace(lo, hi, 10):
+        m = world.probe(float(wl), 1.0)
+        assert abs(m["amplitude_ratio"] - 1) < 4.5 * m["amplitude_ratio_se"]
+        assert abs(m["arrival_offset_cells"]) < 4.5 * m["arrival_offset_se"]
+        assert abs(m["echo_energy_fraction"]) < 4.5 * m["echo_se"]

@@ -23,7 +23,7 @@ except Exception:                      # pragma: no cover - depends on the machi
 
 N, DT, LO, L, D_UP, START, WIDTH = 8192, 0.5, 1600, 1152, 1200, 600, 120
 NOISE, REPEATS = 0.05, 20
-WAVELENGTH_RANGE = (20.0, 400.0)
+WAVELENGTH_RANGE = (20.0, 200.0)   # longer packets spill into the echo window
 AMPLITUDE_RANGE = (0.001, 1.0)
 
 KINDS = {
