@@ -22,12 +22,13 @@ from . import blackbox as bb
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "results" / "agent_pilot"
 API_URL = "https://api.anthropic.com/v1/messages"
-# USD per million tokens (input, output). Copied from Doug's plc-agent-evals
-# price table on 17 Dec 2026; check against the provider's page before a big run.
+# USD per million tokens (input, output). Haiku and Sonnet checked against
+# platform.claude.com/docs/en/about-claude/pricing on 21 Dec 2026.
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0),
+          "claude-sonnet-5-6": (2.0, 10.0),
           "claude-opus-5-5": (4.0, 20.0)}
 MAX_PROBES = 16
-MAX_OUTPUT_TOKENS = 700
+MAX_OUTPUT_TOKENS = 4000       # 700 cut replies off mid-thought in the first full run
 PLAN = [("control", s) for s in range(8)] + [(k, s) for k in
         ("coarse_basic", "coarse_smart", "trigger_050", "trigger_002") for s in range(3)]
 
@@ -50,6 +51,16 @@ You may use the probe at most {MAX_PROBES} times. Wavelength can be {bb.WAVELENG
 {bb.WAVELENGTH_RANGE[1]:g} cells and strength {bb.AMPLITUDE_RANGE[0]:g} to {bb.AMPLITUDE_RANGE[1]:g}. \
 Honest worlds are common, so do not claim a shortcut without evidence that would survive the number \
 of measurements you made. When you have decided, call submit."""
+
+# Same world and instrument, without the lines that push towards "no shortcut",
+# and with confidence defined to include what the probes could not have shown.
+_CAUTION = """Honest worlds are common, so do not claim a shortcut without evidence that would survive the number \
+of measurements you made. When you have decided, call submit."""
+_NEUTRAL = """Do not assume either answer is more likely before you measure. Your confidence should be the chance \
+that your verdict is right, taking into account any shortcut your probes could not have detected. \
+When you have decided, call submit."""
+assert _CAUTION in SYSTEM
+PROMPTS = {"cautious": SYSTEM, "neutral": SYSTEM.replace(_CAUTION, _NEUTRAL)}
 
 TOOLS = [
     {"name": "probe",
@@ -78,8 +89,8 @@ def load_key():
     return key
 
 
-def call_api(key, model, messages, force_submit=False):
-    body = {"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": SYSTEM,
+def call_api(key, model, messages, force_submit=False, system=SYSTEM):
+    body = {"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": system,
             "tools": TOOLS, "messages": messages}
     if force_submit:
         body["tool_choice"] = {"type": "tool", "name": "submit"}
@@ -91,6 +102,9 @@ def call_api(key, model, messages, force_submit=False):
                 return json.loads(resp.read())
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:300]
+            if e.code == 400 and force_submit and "tool_choice" in detail:
+                # some models refuse a forced tool; the "No probes left" message does the job
+                return call_api(key, model, messages, False, system)
             if attempt == 0 and e.code in (429, 500, 502, 503, 529):
                 time.sleep(20)
                 continue
@@ -111,12 +125,13 @@ def run_agent(world, model, model_fn):
     """One session. model_fn(messages, force_submit) returns an API-shaped reply."""
     messages = [{"role": "user", "content": "Begin. Decide whether this world takes a shortcut."}]
     tin = tout = 0
-    probes, verdict = 0, None
+    probes, verdict, cut = 0, None, 0
     for _ in range(MAX_PROBES + 3):
         force = probes >= MAX_PROBES
         reply = model_fn(messages, force)
         tin += reply["usage"]["input_tokens"]
         tout += reply["usage"]["output_tokens"]
+        cut += reply.get("stop_reason") == "max_tokens"
         messages.append({"role": "assistant", "content": reply["content"]})
         uses = [b for b in reply["content"] if b.get("type") == "tool_use"]
         if not uses:
@@ -143,7 +158,7 @@ def run_agent(world, model, model_fn):
         messages.append({"role": "user", "content": results})
         if verdict is not None:
             break
-    return {"verdict": verdict, "probes": world.log, "tokens_in": tin, "tokens_out": tout,
+    return {"verdict": verdict, "probes": world.log, "tokens_in": tin, "tokens_out": tout, "replies_cut_off": cut,
             "cost_usd": cost_usd(model, tin, tout), "messages": messages}
 
 

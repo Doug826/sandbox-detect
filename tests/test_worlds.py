@@ -291,7 +291,56 @@ def test_full_experiment_runs_end_to_end_with_a_fake_model(tmp_path, monkeypatch
     for kind in ("control", "trigger_006"):
         res = ap.run_agent(bb.World(kind, 1), "claude-haiku-5-5", fake)
         res.update(kind=kind, seed=0, model="claude-haiku-5-5")
-        (tmp_path / "runs" / f"claude-haiku-5-5__{kind}__0.json").write_text(json.dumps(res))
-    text = af.summarise("claude-haiku-5-5")
+        (tmp_path / "runs" / f"claude-haiku-5-5__neutral__{kind}__0.json").write_text(json.dumps(res))
+    text = af.summarise("claude-haiku-5-5", "neutral")
     assert "| trigger_006 | 1/1 | 0 | 1 | 0.90 | 13.0 |" in text      # missed, and could not have seen it
     assert len(af.plan()) == 80 and len(set(af.plan())) == 80
+
+
+def test_prompts_differ_only_in_the_closing_instruction():
+    from simdetect import agent_pilot as ap
+    a, b = ap.PROMPTS["cautious"], ap.PROMPTS["neutral"]
+    assert "Honest worlds are common" in a and "Honest worlds are common" not in b
+    assert a.split("Honest worlds")[0] == b.split("Do not assume")[0]
+
+
+def test_main_loop_runs_both_prompts_resumes_and_counts_cut_replies(tmp_path, monkeypatch, capsys):
+    from simdetect import agent_pilot as ap, agent_full as af
+    calls = []
+
+    def fake(key, model, messages, force, system):
+        calls.append(system)
+        if len(messages) == 1:
+            return {"stop_reason": "max_tokens", "content": [{"type": "text", "text": "..."}],
+                    "usage": {"input_tokens": 10, "output_tokens": 5}}
+        return {"stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5},
+                "content": [{"type": "tool_use", "id": "t", "name": "submit",
+                             "input": {"verdict": "no_shortcut", "confidence": 0.6, "reason": "x"}}]}
+
+    monkeypatch.setattr(af, "OUT", tmp_path)
+    monkeypatch.setattr(ap, "load_key", lambda: "fake")
+    monkeypatch.setattr(ap, "call_api", fake)
+    monkeypatch.setattr("sys.argv", ["agent_full", "--limit", "2"])
+    af.main()
+    assert len(list((tmp_path / "runs").glob("*.json"))) == 4 and set(calls) == set(ap.PROMPTS.values())
+    assert "cut off by the length cap: 2" in capsys.readouterr().out
+    n = len(calls)
+    af.main()
+    assert len(calls) == n          # finished runs are skipped
+
+
+def test_forced_submit_falls_back_when_the_model_refuses_it(monkeypatch):
+    import io, json, urllib.error
+    from simdetect import agent_pilot as ap
+    bodies = []
+
+    def fake_open(req, timeout):
+        body = json.loads(req.data)
+        bodies.append(body)
+        if "tool_choice" in body:
+            raise urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b"tool_choice not supported with thinking"))
+        return io.BytesIO(b'{"ok": 1}')
+
+    monkeypatch.setattr(ap.urllib.request, "urlopen", fake_open)
+    assert ap.call_api("k", "claude-sonnet-5-6", [], True, "sys") == {"ok": 1}
+    assert len(bodies) == 2 and bodies[1]["system"] == "sys"

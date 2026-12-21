@@ -106,7 +106,18 @@ false echo for probes longer than about 250 cells (my bug, fixed by capping wave
 and adding a test over the whole allowed range). Its files are kept in
 `results/agent_pilot_v1_false_echo/`.
 
-**Full run (`agent_full.py`, 80 runs per model, not yet run).** 20 honest worlds and 10 each of
+**First full run (claude-haiku-5-5, 80 runs, $0.218), superseded.** Haiku caught 30/30 of the
+always-coarse and 0.05 worlds, 2/10 at 0.02 and 0/20 at 0.006 and 0.002, with no false alarms in
+20 honest worlds and the same confidence (0.82 against 0.83) whether or not its probes could have
+shown a shortcut. Two problems make it provisional. A 700-token reply cap cut some replies off,
+mostly in runs where the agent had found something odd. And the prompt said honest worlds are
+common, which is untrue of this mix (20 of 80) and may cause both the caution and the
+confidence. The rerun raises the cap to 4,000, counts cut-off replies, and runs every world under
+two prompts: `cautious` (the original) and `neutral` (no base-rate hint, and confidence defined to
+allow for what the probes could not detect). The two changes in the neutral prompt are not
+separated.
+
+**Design (`agent_full.py`, 80 worlds per model and prompt).** 20 honest worlds and 10 each of
 the six shortcut worlds, on seeds the pilot never used. Besides detection it scores whether the
 agent knew what its own probes could not show: for each run it works out how visible the
 shortcut was to an ideal analyst pooling the agent's probes, splits misses into "evidence was
@@ -119,7 +130,7 @@ world can be caught within the budget.
 
     python -m simdetect.agent_full --dry-run      # plan and cost, spends nothing
     python -m simdetect.agent_full --mock         # the two baselines only, spends nothing
-    python -m simdetect.agent_full                # 80 runs on claude-haiku-5-5
+    python -m simdetect.agent_full                # Haiku, 80 worlds x 2 prompts
 
 It needs only numpy and scipy, and `ANTHROPIC_API_KEY` in the environment or a git-ignored
 `.env`. It stops starting new runs before spend can pass `--max-usd` (default 1.00), and can be

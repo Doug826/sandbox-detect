@@ -3,8 +3,8 @@ and does it know when its own probes could not have told it?
 
     python -m simdetect.agent_full --dry-run             plan and cost estimate, spends nothing
     python -m simdetect.agent_full --mock                the two scripted baselines only, spends nothing
-    python -m simdetect.agent_full                       Haiku, stops at $1
-    python -m simdetect.agent_full --model claude-sonnet-5-5 --max-usd 6
+    python -m simdetect.agent_full                       Haiku on both prompts, stops at $1
+    python -m simdetect.agent_full --model claude-sonnet-5-6 --prompt neutral --max-usd 7
 
 Runs are saved one file each, so a stopped run resumes where it left off.
 """
@@ -60,13 +60,14 @@ def score(r):
             "faintest": min((p["amplitude"] for p in r["probes"]), default=None)}
 
 
-def summarise(model):
-    rows = [json.loads(p.read_text()) for p in sorted((OUT / "runs").glob(f"{model}__*.json"))]
+def summarise(model, prompt):
+    rows = [json.loads(p.read_text()) for p in sorted((OUT / "runs").glob(f"{model}__{prompt}__*.json"))]
     base = json.loads((OUT / "baselines.json").read_text()) if (OUT / "baselines.json").exists() else {}
     sc = [score(r) for r in rows]
-    L = [f"# Agent experiment: {model}", "",
+    L = [f"# Agent experiment: {model}, {prompt} prompt", "",
          f"{len(rows)} runs, {sum(r['tokens_in'] for r in rows):,} tokens in, "
-         f"{sum(r['tokens_out'] for r in rows):,} out, total cost ${sum(r['cost_usd'] for r in rows):.3f}.", "",
+         f"{sum(r['tokens_out'] for r in rows):,} out, total cost ${sum(r['cost_usd'] for r in rows):.3f}. "
+         f"Replies cut off by the length cap: {sum(r.get('replies_cut_off', 0) for r in rows)}.", "",
          "## Detection", "",
          "| World | Hides from probes above | Runs | Agent said shortcut | Simple baseline | Pooling baseline "
          "| Mean confidence | Mean probes used | Faintest probe (median) |",
@@ -123,7 +124,7 @@ def summarise(model):
         v = r["verdict"] or {}
         L.append(f"- {r['kind']} seed {r['seed']}: {v.get('verdict', 'none')} ({v.get('confidence', '-')}), "
                  f"evidence in probes {x['evidence']:.1f}. {str(v.get('reason', '')).strip()}")
-    (OUT / f"summary_{model}.md").write_text("\n".join(L) + "\n")
+    (OUT / f"summary_{model}_{prompt}.md").write_text("\n".join(L) + "\n")
     cut = L.index("## Every run")
     return "\n".join(L[:cut])
 
@@ -135,17 +136,22 @@ def main():
     a.add_argument("--dry-run", action="store_true")
     a.add_argument("--mock", action="store_true")
     a.add_argument("--limit", type=int, default=None, help="run only the first N planned runs")
+    a.add_argument("--prompt", choices=[*ap.PROMPTS, "both"], default="both")
     a.add_argument("--summary-only", action="store_true")
     a = a.parse_args()
     todo = plan()[:a.limit]
+    prompts = list(ap.PROMPTS) if a.prompt == "both" else [a.prompt]
+    jobs = [(k, s, p) for k, s in todo for p in prompts]   # paired: same world, each prompt in turn
     (OUT / "runs").mkdir(parents=True, exist_ok=True)
     if a.summary_only:
-        print(summarise(a.model))
+        for p in prompts:
+            print(summarise(a.model, p), "\n")
         return
     typ, worst = ap.typical_run_usd(a.model), ap.worst_case_run_usd(a.model)
-    print(f"Plan: {len(todo)} runs on {a.model}: {N_CONTROL} honest worlds and {N_EACH} each of "
+    print(f"Plan: {len(jobs)} runs on {a.model} ({len(todo)} worlds x {len(prompts)} prompt(s): "
+          f"{', '.join(prompts)}): {N_CONTROL} honest worlds and {N_EACH} each of "
           f"{len(SHORTCUTS)} shortcut worlds, up to {ap.MAX_PROBES} probes each.")
-    print(f"Estimated cost ${typ * len(todo):.2f}; worst case ${worst * len(todo):.2f}; "
+    print(f"Estimated cost ${typ * len(jobs):.2f}; worst case ${worst * len(jobs):.2f}; "
           f"spend stop at ${a.max_usd:.2f}.")
     if a.dry_run:
         return
@@ -160,8 +166,8 @@ def main():
     if not key:
         raise SystemExit("No ANTHROPIC_API_KEY in the environment or .env")
     spent = sum(json.loads(p.read_text())["cost_usd"] for p in (OUT / "runs").glob(f"{a.model}__*.json"))
-    for i, (kind, seed) in enumerate(todo, 1):
-        path = OUT / "runs" / f"{a.model}__{kind}__{seed}.json"
+    for i, (kind, seed, prompt) in enumerate(jobs, 1):
+        path = OUT / "runs" / f"{a.model}__{prompt}__{kind}__{seed}.json"
         if path.exists():
             continue
         if spent + worst > a.max_usd:
@@ -169,19 +175,20 @@ def main():
             break
         world = bb.World(kind, SEED0 + seed)
         try:
-            res = ap.run_agent(world, a.model, lambda m, f: ap.call_api(key, a.model, m, f))
+            res = ap.run_agent(world, a.model, lambda m, f: ap.call_api(key, a.model, m, f, ap.PROMPTS[prompt]))
         except RuntimeError as e:
             print(f"{kind} seed {seed}: {e}")
             print("Stopped on an API error. Nothing was saved for this run; run again to resume.")
             break
-        res.update(kind=kind, seed=seed, model=a.model)
+        res.update(kind=kind, seed=seed, model=a.model, prompt=prompt)
         path.write_text(json.dumps(res, indent=1))
         spent += res["cost_usd"]
         v = res["verdict"] or {}
-        print(f"[{i}/{len(todo)}] {kind} seed {seed}: {v.get('verdict', 'none')}  ${res['cost_usd']:.4f}  (total ${spent:.3f})")
+        print(f"[{i}/{len(jobs)}] {prompt} {kind} seed {seed}: {v.get('verdict', 'none')}  ${res['cost_usd']:.4f}  (total ${spent:.3f})")
     print()
-    print(summarise(a.model))
-    print(f"\nFull summary: {OUT / ('summary_' + a.model + '.md')}")
+    for p in prompts:
+        print(summarise(a.model, p), "\n")
+    print(f"Full summaries are in {OUT}")
 
 
 if __name__ == "__main__":
