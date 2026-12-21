@@ -252,3 +252,46 @@ def test_honest_world_is_clean_over_the_whole_allowed_range():
         assert abs(m["amplitude_ratio"] - 1) < 4.5 * m["amplitude_ratio_se"]
         assert abs(m["arrival_offset_cells"]) < 4.5 * m["arrival_offset_se"]
         assert abs(m["echo_energy_fraction"]) < 4.5 * m["echo_se"]
+
+
+def test_agent_never_sees_hidden_fields_and_evidence_measure_works():
+    from simdetect import blackbox as bb, agent_pilot as ap
+    seen = ap._round(bb.World("control", 1).probe(30, 0.5))
+    assert not any(k.startswith("_") for k in seen)
+    honest, hidden, found = bb.World("control", 2), bb.World("trigger_020", 2), bb.World("trigger_020", 3)
+    for w in (honest, hidden):
+        for a in (1.0, 0.3, 0.1):
+            w.probe(20, a)
+    found.probe(20, 0.01)
+    assert bb.evidence_in_probes(honest.log) < 1      # nothing to see
+    assert bb.evidence_in_probes(hidden.log) < 1      # shortcut there, but strong probes cannot show it
+    assert bb.evidence_in_probes(found.log) > 4       # one faint probe exposes it
+
+
+def test_pooling_baseline_catches_the_hardest_world_without_false_alarms():
+    from simdetect import blackbox as bb
+    assert bb.scripted_observer(bb.World("trigger_002", 7))[0] == "no_shortcut"
+    assert bb.pooling_observer(bb.World("trigger_002", 7))[0] == "shortcut"
+    assert bb.pooling_observer(bb.World("control", 7))[0] == "no_shortcut"
+
+
+def test_full_experiment_runs_end_to_end_with_a_fake_model(tmp_path, monkeypatch):
+    from simdetect import blackbox as bb, agent_pilot as ap, agent_full as af
+    import json
+    monkeypatch.setattr(af, "OUT", tmp_path)
+    (tmp_path / "runs").mkdir()
+
+    def fake(messages, force):          # three strong probes, then a confident "no shortcut"
+        n = sum(1 for m in messages if m["role"] == "assistant")
+        use = ({"type": "tool_use", "id": f"t{n}", "name": "probe", "input": {"wavelength": 20, "amplitude": 0.5}}
+               if n < 3 else {"type": "tool_use", "id": f"t{n}", "name": "submit",
+                              "input": {"verdict": "no_shortcut", "confidence": 0.9, "reason": "clean"}})
+        return {"content": [use], "usage": {"input_tokens": 10, "output_tokens": 5}}
+
+    for kind in ("control", "trigger_006"):
+        res = ap.run_agent(bb.World(kind, 1), "claude-haiku-5-5", fake)
+        res.update(kind=kind, seed=0, model="claude-haiku-5-5")
+        (tmp_path / "runs" / f"claude-haiku-5-5__{kind}__0.json").write_text(json.dumps(res))
+    text = af.summarise("claude-haiku-5-5")
+    assert "| trigger_006 | 1/1 | 0 | 1 | 0.90 | 13.0 |" in text      # missed, and could not have seen it
+    assert len(af.plan()) == 80 and len(set(af.plan())) == 80

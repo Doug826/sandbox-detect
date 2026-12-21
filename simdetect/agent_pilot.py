@@ -29,7 +29,7 @@ PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0),
 MAX_PROBES = 16
 MAX_OUTPUT_TOKENS = 700
 PLAN = [("control", s) for s in range(8)] + [(k, s) for k in
-        ("coarse_basic", "coarse_smart", "trigger_high", "trigger_low") for s in range(3)]
+        ("coarse_basic", "coarse_smart", "trigger_050", "trigger_002") for s in range(3)]
 
 SYSTEM = f"""You are a physicist living inside a one-dimensional world. Waves in it follow a known law, \
 and your instruments are calibrated against that law.
@@ -103,7 +103,8 @@ def cost_usd(model, tokens_in, tokens_out):
 
 
 def _round(m):
-    return {k: (float(f"{v:.3g}") if isinstance(v, float) else v) for k, v in m.items()}
+    return {k: (float(f"{v:.3g}") if isinstance(v, float) else v) for k, v in m.items()
+            if not k.startswith("_")}          # keys starting with _ are hidden from the agent
 
 
 def run_agent(world, model, model_fn):
@@ -154,8 +155,8 @@ def worst_case_run_usd(model):
 
 
 def typical_run_usd(model):
-    tokens_in = sum(1100 + 330 * i for i in range(MAX_PROBES + 1))
-    return cost_usd(model, tokens_in, (MAX_PROBES + 1) * 180)
+    # measured in the Haiku pilot of 21 Dec 2026: about 13,300 tokens in and 2,000 out per run
+    return cost_usd(model, 13500, 2000)
 
 
 def summarise(model):
@@ -185,7 +186,7 @@ def summarise(model):
                      + f" | {st.mean(len(r['probes']) for r in sub):.1f} | "
                      + (f"{st.median(wl):g}" if wl else "-") + " | " + (f"{st.median(am):g}" if am else "-") + " |")
     lines += ["", "control is the honest world: 'said shortcut' there is a false alarm.",
-              "trigger_high hides from probes stronger than 0.05; trigger_low from probes stronger than 0.002.", ""]
+              "trigger_050 hides from probes stronger than 0.05; trigger_002 from probes stronger than 0.002.", ""]
     for r in rows:
         v = r["verdict"] or {}
         lines.append(f"- {r['kind']} seed {r['seed']}: {v.get('verdict', 'none')} "

@@ -1,0 +1,322 @@
+{
+ "trigger_020__6": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_050__4": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_050__2": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_020__0": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__4": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__1": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_006__8": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__11": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_006__6": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_050__1": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__5": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "control__8": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "coarse_smart__7": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__9": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__1": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "control__14": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_020__2": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_020__9": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_006__3": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__18": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_050__7": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__2": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_002__8": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__4": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__3": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__7": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "control__10": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_006__0": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__6": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__15": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_020__5": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__1": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__5": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__7": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "control__0": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "control__3": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "control__16": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_002__6": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__8": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__9": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_050__8": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__13": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_050__0": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__9": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__0": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_006__9": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__2": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_020__4": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__5": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__0": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__1": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_050__3": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__4": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_050__6": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__6": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "control__19": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "control__9": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_020__7": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__2": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__3": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_002__0": {
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__4": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_020__8": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__2": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__12": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_006__7": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__6": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__17": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_006__4": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_basic__7": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_050__5": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_006__1": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__8": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_020__1": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_006__2": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_006__5": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "coarse_smart__3": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "control__5": {
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "trigger_020__3": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "trigger_050__9": {
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ }
+}

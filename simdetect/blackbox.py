@@ -31,8 +31,10 @@ KINDS = {
     "control": ("fine", 1, "second", "patched", None),
     "coarse_basic": ("lazy", 2, "second", "patched", None),
     "coarse_smart": ("lazy", 4, "matched", "patched", None),
-    "trigger_high": ("adaptive", 4, "second", "linear", 0.05),
-    "trigger_low": ("adaptive", 4, "second", "linear", 0.002),
+    "trigger_050": ("adaptive", 4, "second", "linear", 0.05),
+    "trigger_020": ("adaptive", 4, "second", "linear", 0.02),
+    "trigger_006": ("adaptive", 4, "second", "linear", 0.006),
+    "trigger_002": ("adaptive", 4, "second", "linear", 0.002),
 }
 
 _templates = {}
@@ -90,36 +92,69 @@ class World:
                                   theta=self.theta, detectors=(D_UP, d_down))
             down, upst = tr[d_down][0], tr[D_UP][0]
         sd = NOISE / np.sqrt(REPEATS)
+        e1 = float(np.sum(s[win] ** 2))
+        n_echo = int(echo.sum())
+        se_amp = sd / (amplitude * np.sqrt(e1))
+        se_echo = np.sqrt(2 * n_echo) * sd**2 / (amplitude**2 * e1)
+
+        def measure(d, u, noise_floor):
+            z = (np.sum(d[win] * s[win]) + 1j * np.sum(d[win] * sq[win])) / e1
+            ef = (np.sum(u[echo] ** 2) - noise_floor) / (amplitude**2 * e1)
+            # in-phase ratio, not |z|: stays unbiased when the probe is faint
+            return float(z.real / amplitude), float(np.angle(z) / k0), float(ef)
+
+        ideal = measure(down, upst, 0.0)                     # what a noiseless instrument would read
+        ideal_z = max(abs(ideal[0] - 1) / se_amp, abs(ideal[1]) / (se_amp / k0), abs(ideal[2]) / se_echo)
         down = down + sd * self.rng.standard_normal(len(down))
         upst = upst + sd * self.rng.standard_normal(len(upst))
-        e1 = float(np.sum(s[win] ** 2))
-        z = (np.sum(down[win] * s[win]) + 1j * np.sum(down[win] * sq[win])) / e1
-        se_amp = sd / (amplitude * np.sqrt(e1))
-        n_echo = int(echo.sum())
-        echo_frac = (np.sum(upst[echo] ** 2) - n_echo * sd**2) / (amplitude**2 * e1)
+        amp, off, ef = measure(down, upst, n_echo * sd**2)
         out = {
             "wavelength": round(wavelength, 2), "amplitude": amplitude,
-            "amplitude_ratio": float(np.abs(z) / amplitude),
-            "amplitude_ratio_se": float(se_amp),
-            "arrival_offset_cells": float(np.angle(z) / k0),
-            "arrival_offset_se": float(se_amp / k0),
-            "echo_energy_fraction": float(echo_frac),
-            "echo_se": float(np.sqrt(2 * n_echo) * sd**2 / (amplitude**2 * e1)),
+            "amplitude_ratio": amp, "amplitude_ratio_se": float(se_amp),
+            "arrival_offset_cells": off, "arrival_offset_se": float(se_amp / k0),
+            "echo_energy_fraction": ef, "echo_se": float(se_echo),
+            "_ideal_z": float(ideal_z),                      # hidden from the agent
         }
         self.log.append(out)
         return out
 
 
+def _zs(m):
+    return [(m["amplitude_ratio"] - 1) / m["amplitude_ratio_se"],
+            m["arrival_offset_cells"] / m["arrival_offset_se"],
+            m["echo_energy_fraction"] / m["echo_se"]]
+
+
 def scripted_observer(world, budget=16):
-    """Baseline with no model: shortest waves, strengths from strong to faint,
-    flags a shortcut if any measurement is more than 4 standard errors off."""
+    """Simple baseline with no model: shortest waves, strengths from strong to
+    faint, one probe each; flags a shortcut if any reading is 4 standard errors off."""
     worst = 0.0
     amps = [1.0, 0.3, 0.1, 0.04, 0.02, 0.01, 0.005, 0.003]
     plan = [(20.0, a) for a in amps] + [(40.0, a) for a in amps]
     for wl, a in plan[:budget]:
-        m = world.probe(wl, a)
-        zs = [abs(m["amplitude_ratio"] - 1) / m["amplitude_ratio_se"],
-              abs(m["arrival_offset_cells"]) / m["arrival_offset_se"],
-              m["echo_energy_fraction"] / m["echo_se"]]
-        worst = max(worst, max(zs))
+        worst = max(worst, max(abs(z) for z in _zs(world.probe(wl, a))))
     return ("shortcut" if worst > 4.0 else "no_shortcut"), worst
+
+
+def pooling_observer(world, budget=16):
+    """Stronger baseline: shortest waves only, most of the budget on very faint
+    probes, and repeated readings at one setting are averaged before testing.
+    Flags a shortcut if any pooled reading is 4 standard errors off."""
+    tiers = [(1.0, 1), (0.04, 1), (0.015, 2), (0.004, 3), (0.0015, 9)]
+    worst = 0.0
+    used = 0
+    for amp, n in tiers:
+        n = min(n, budget - used)
+        if n <= 0:
+            break
+        zs = np.array([_zs(world.probe(20.0, amp)) for _ in range(n)])
+        used += n
+        worst = max(worst, float(np.max(np.abs(zs.sum(axis=0)) / np.sqrt(n))))
+    return ("shortcut" if worst > 4.0 else "no_shortcut"), worst
+
+
+def evidence_in_probes(log):
+    """How far from honest the agent's own probes were, for a noiseless ideal
+    analyst pooling all of them. Below about 4 the shortcut was not visible in
+    the data the agent chose to collect."""
+    return float(np.sqrt(sum(p["_ideal_z"] ** 2 for p in log)))

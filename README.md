@@ -89,23 +89,41 @@ about 1.7x), and above all a simulator that moves light as a field on a grid. A 
 computed arrival times analytically, or filled in a photon's history only when it is detected,
 is not touched by this.
 
-## Agent pilot (not yet run with a model)
+## Agent experiment
 
-`simdetect/agent_pilot.py` puts an LLM agent inside five black-box worlds (`simdetect/blackbox.py`):
-an honest control, two always-coarse worlds, and two that switch to full detail when they sense
-probes stronger than 0.05 or 0.002. The agent gets at most 16 probes, choosing wavelength and
-strength, and must say whether the world takes a shortcut. A scripted observer with no model
-(short waves, strong to faint, flag anything 4 standard errors off) catches the first three
-shortcut worlds every time, misses the 0.002 trigger, and raises no false alarms on 8 controls.
+An LLM agent is put inside a black-box world (`simdetect/blackbox.py`) with at most 16 probes,
+choosing wavelength and strength each time, and must say whether the world takes a shortcut and
+how confident it is. Worlds: an honest control, two always-coarse worlds, and four that switch
+to full detail when they sense a probe stronger than 0.05, 0.02, 0.006 or 0.002.
 
-    python -m simdetect.agent_pilot --dry-run     # plan and cost, spends nothing
-    python -m simdetect.agent_pilot --mock        # scripted observer only, spends nothing
-    python -m simdetect.agent_pilot               # 20 runs on claude-haiku-5-5
+**Pilot (`agent_pilot.py`, 20 runs on claude-haiku-5-5, 21 Dec 2026, $0.046).** No false alarms
+in 8 honest worlds; 3/3 on each always-coarse world; 2/3 on the 0.05 trigger; 0/3 on the 0.002
+trigger. Where it caught a trigger it worked out for itself that faint probes were distorted and
+strong ones were not. On the 0.002 world it never sent a probe below 0.003, left 4 to 7 probes
+unused, and still answered "no shortcut" at 0.80 to 0.85 confidence. Twenty runs check the
+setup; they are too few to quote as rates. An earlier pilot is void: the honest world showed a
+false echo for probes longer than about 250 cells (my bug, fixed by capping wavelength at 200
+and adding a test over the whole allowed range). Its files are kept in
+`results/agent_pilot_v1_false_echo/`.
+
+**Full run (`agent_full.py`, 80 runs per model, not yet run).** 20 honest worlds and 10 each of
+the six shortcut worlds, on seeds the pilot never used. Besides detection it scores whether the
+agent knew what its own probes could not show: for each run it works out how visible the
+shortcut was to an ideal analyst pooling the agent's probes, splits misses into "evidence was
+there" and "its probes could not have shown it", and compares the confidence it gave in the
+second case with its confidence in honest worlds. Two baselines with no model use the same 16
+probes. The simple one (one probe per setting) catches everything down to the 0.006 trigger and
+misses the 0.002 one, 0/10. The pooling one (repeats its faintest probes and averages) catches
+all six shortcut worlds 10/10. Neither raises a false alarm in 20 honest worlds, so the hardest
+world can be caught within the budget.
+
+    python -m simdetect.agent_full --dry-run      # plan and cost, spends nothing
+    python -m simdetect.agent_full --mock         # the two baselines only, spends nothing
+    python -m simdetect.agent_full                # 80 runs on claude-haiku-5-5
 
 It needs only numpy and scipy, and `ANTHROPIC_API_KEY` in the environment or a git-ignored
 `.env`. It stops starting new runs before spend can pass `--max-usd` (default 1.00), and can be
-re-run to resume. Results go to `results/agent_pilot/`. The pilot is 20 runs, enough to check
-the setup, the cost and the difficulty, not to quote detection rates.
+re-run to resume. Results go to `results/agent_full/`.
 
 ## Supporting results
 
