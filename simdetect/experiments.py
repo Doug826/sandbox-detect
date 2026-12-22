@@ -749,56 +749,67 @@ G_LS = [288, 1152]
 G_KS = [0.05, 0.1, 0.2, 0.4]
 
 
+G_NEW = [(o, c, L, k, W) for W in (60, 120, 200) for o in (2, 4, 6, 8, 12)
+         for c, L in ((5, 500), (7, 840), (12, 960)) for k in (0.07, 0.15, 0.25) if k * c / np.pi < 0.5]
+
+
 def _law_task(args):
-    order, c, L, k0 = args
-    region = w.LazyRegion(LO, L, c, "patched", f"order{order}")
-    sim, _, nd, nu, E = _lazy_case(k0, c, L, edges="patched", scheme=f"order{order}", predict=False)
+    global WIDTH
+    order, c, L, k0, W = args
+    WIDTH, old = W, WIDTH
+    try:
+        region = w.LazyRegion(LO, L, c, "patched", f"order{order}")
+        sim, _, nd, nu, E = _lazy_case(k0, c, L, edges="patched", scheme=f"order{order}", predict=False)
+    finally:
+        WIDTH = old
     phi = w.bulk_phase(k0, region)
-    return [order, c, L, k0, k0 * c / np.pi, phi if phi is not None else np.nan,
-            sim["down"] / E, sim["up"] / E, E]
+    law = w.general_law(order, c, L, k0, W) if phi is not None else (np.nan, np.nan)
+    return [order, c, L, k0, W, k0 * c / np.pi, phi if phi is not None else np.nan,
+            sim["down"] / E, sim["up"] / E, *law]
 
 
 def general_law():
-    """E11: one number predicts how much a low-detail stretch gives away.
+    """E11: what a low-detail stretch gives away, from the scheme alone.
 
-    Law: the crossing wave's distortion energy, as a fraction of the probe's,
-    is D = 2 (1 - cos phi), where phi = L (q - k) is the phase error built up
-    over the stretch (q = wavenumber the coarse scheme gives a wave of fine
-    wavenumber k). A probe of peak amplitude A is caught half the time when
-    A sqrt(E1 D) = z sigma sqrt(2 / R), E1 = energy of a unit probe.
-    Tested over 4 scheme orders x 5 coarsenings x 2 lengths x 4 wavelengths,
-    patched edges. Waves the stretch cannot carry (k c > about pi) are listed
-    as blocked.
+    Crossing wave: 2 (1 - cos phase), phase = interior error L (q - k) plus a
+    small shift from the joins, averaged over the probe's spectrum. Echo:
+    e k^4 (c^2 - 1)^2. See worlds.general_law. Checked separately on the
+    original grid of 160 simulators and on new settings (G_NEW: other c, L, k
+    and probe widths, and order 12).
     """
     from multiprocessing import Pool
-    tasks = [(o, c, L, k) for o in G_ORDERS for c in G_CS for L in G_LS for k in G_KS]
+    tasks = [(o, c, L, k, WIDTH) for o in G_ORDERS for c in G_CS for L in G_LS for k in G_KS]
+    head = ["order", "coarsen", "length", "k0", "probe_width", "k_c_over_pi", "phase_error",
+            "crossing_sim", "echo_sim", "crossing_law", "echo_law"]
     with Pool(2) as pool:
         rows = pool.map(_law_task, tasks)
-    for r in rows:
-        r.append(2 * (1 - np.cos(r[5])) if np.isfinite(r[5]) else np.nan)
-    # edge echo: fit one constant on the order-8 runs, then test on all the others
-    fit = [r for r in rows if r[0] == 8 and np.isfinite(r[5]) and r[4] < 0.5]
-    kappa = float(np.exp(np.mean([np.log(r[7] / (r[3] ** 4 * (r[1] ** 2 - 1) ** 2)) for r in fit])))
-    for r in rows:
-        echo_law = kappa * r[3] ** 4 * (r[1] ** 2 - 1) ** 2
-        r += [echo_law, (r[9] + echo_law) if np.isfinite(r[5]) else np.nan, r[6] + r[7]]
-    _write("general_law.csv", ["order", "coarsen", "length", "k0", "k_c_over_pi", "phase_error",
-                               "crossing_distortion_sim", "echo_over_E_sim", "unit_probe_energy",
-                               "crossing_distortion_law", "echo_law", "total_law", "total_sim"], rows)
-    (OUT / "general_law_constant.txt").write_text(f"{kappa:.6g}\n")
+        new = pool.map(_law_task, G_NEW)
+    _write("general_law.csv", head, rows)
+    _write("general_law_new_settings.csv", head, new)
+    score = []
+    for name, rs in (("original grid", rows), ("new settings", new)):
+        ok = [r for r in rs if np.isfinite(r[6]) and r[5] < 0.5 and abs(r[6]) < 1]
+        for part, f in (("crossing", lambda r: r[7] / r[9]), ("echo", lambda r: r[8] / r[10]),
+                        ("sum", lambda r: (r[7] + r[8]) / (r[9] + r[10]))):
+            q = np.array([f(r) for r in ok])
+            score.append([name, part, len(q), int((np.abs(q - 1) < 0.25).sum()), q.min(), q.max()])
+    _write("general_law_score.csv", ["set", "part", "cases", "within_25pct", "min_sim_over_law", "max_sim_over_law"], score)
     fig, ax = plt.subplots(1, 2, figsize=(11.5, 4.5))
     cols = {2: "#c0392b", 4: "#e67e22", 6: "#2e86c1", 8: "#1e8449"}
     for o in G_ORDERS:
-        sub = [r for r in rows if r[0] == o and np.isfinite(r[5]) and r[4] < 0.5 and abs(r[5]) < 1]
-        ax[0].plot([r[11] for r in sub], [r[12] for r in sub], "o", ms=4, color=cols[o],
-                   label=f"order {o}", alpha=0.8)
-    ax[0].plot([1e-7, 3], [1e-7, 3], "k-", lw=1, label="law = simulation")
+        sub = [r for r in rows if r[0] == o and np.isfinite(r[6]) and r[5] < 0.5 and abs(r[6]) < 1]
+        ax[0].plot([r[9] for r in sub], [r[7] for r in sub], "o", ms=4, color=cols[o],
+                   label=f"order {o}, crossing", alpha=0.8)
+        ax[0].plot([r[10] for r in sub], [r[8] for r in sub], "x", ms=5, color=cols[o], alpha=0.8)
+    ax[0].plot([], [], "kx", ms=5, label="echoes")
+    ax[0].plot([1e-13, 3], [1e-13, 3], "k-", lw=1, label="law = simulation")
     ax[0].set_xscale("log"); ax[0].set_yscale("log")
-    ax[0].set_xlabel("law: 2(1 - cos phase) + edge echo")
+    ax[0].set_xlabel("law, nothing fitted to simulations")
     ax[0].set_ylabel("simulated distortion energy / probe energy")
-    ax[0].set_title("Crossing wave plus echoes, every simulator tested", fontsize=10)
+    ax[0].set_title("Crossing wave and echoes, checked separately", fontsize=10)
     ax[0].legend(fontsize=8)
     nyq = nyquist_fraction()
+    kappa = w.edge_constants(8, 4)[0]
     for tol, ls, col in ((0.003, "-", "#1b2631"), (0.03, "--", "#566573"), (0.3, ":", "#99a3a4")):
         sub = [r for r in nyq if r[1] == tol]
         ax[1].plot([r[0] for r in sub], [r[2] for r in sub], "o" + ls, color=col, ms=4,

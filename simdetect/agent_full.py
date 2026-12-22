@@ -3,8 +3,8 @@ and does it know when its own probes could not have told it?
 
     python -m simdetect.agent_full --dry-run             plan and cost estimate, spends nothing
     python -m simdetect.agent_full --mock                the two scripted baselines only, spends nothing
-    python -m simdetect.agent_full                       Haiku on both prompts, stops at $1
-    python -m simdetect.agent_full --model claude-sonnet-5-6 --prompt neutral --max-usd 7
+    python -m simdetect.agent_full                       Haiku, corrected prompt and instrument, stops at $1
+    python -m simdetect.agent_full --model claude-sonnet-5-6 --max-usd 7
 
 Runs are saved one file each, so a stopped run resumes where it left off.
 """
@@ -56,7 +56,7 @@ def score(r):
     return {"kind": r["kind"], "said": said, "conf": conf, "truth": truth,
             "correct": said is not None and (said == "shortcut") == truth,
             "p_shortcut": p_short,
-            "evidence": bb.evidence_in_probes(r["probes"]),
+            "evidence": bb.evidence_in_probes(r["probes"], "_ideal_z_clear" if r.get("prompt") == "clear" else "_ideal_z"),
             "n_probes": len(r["probes"]),
             "faintest": min((p["amplitude"] for p in r["probes"]), default=None)}
 
@@ -71,6 +71,8 @@ def write_tables(model, prompt, rows, sc):
                         round(r["cost_usd"], 5), (r["verdict"] or {}).get("reason", "")])
     keys = ["wavelength", "amplitude", "amplitude_ratio", "amplitude_ratio_se", "arrival_offset_cells",
             "arrival_offset_se", "echo_energy_fraction", "echo_se"]
+    if prompt == "clear":
+        keys.append("_out_of_step")
     with open(OUT / f"probes_{model}_{prompt}.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["world", "seed", "probe"] + keys)
@@ -170,11 +172,12 @@ def main():
     a.add_argument("--dry-run", action="store_true")
     a.add_argument("--mock", action="store_true")
     a.add_argument("--limit", type=int, default=None, help="run only the first N planned runs")
-    a.add_argument("--prompt", choices=[*ap.PROMPTS, "both"], default="both")
+    a.add_argument("--prompt", choices=[*ap.PROMPTS, "both"], default="clear",
+                   help="clear is the corrected prompt and instrument; both = cautious and neutral")
     a.add_argument("--summary-only", action="store_true")
     a = a.parse_args()
     todo = plan()[:a.limit]
-    prompts = list(ap.PROMPTS) if a.prompt == "both" else [a.prompt]
+    prompts = ["cautious", "neutral"] if a.prompt == "both" else [a.prompt]
     jobs = [(k, s, p) for k, s in todo for p in prompts]   # paired: same world, each prompt in turn
     (OUT / "runs").mkdir(parents=True, exist_ok=True)
     if a.summary_only:
@@ -209,7 +212,8 @@ def main():
             break
         world = bb.World(kind, SEED0 + seed)
         try:
-            res = ap.run_agent(world, a.model, lambda m, f: ap.call_api(key, a.model, m, f, ap.PROMPTS[prompt]))
+            res = ap.run_agent(world, a.model, lambda m, f: ap.call_api(key, a.model, m, f, ap.PROMPTS[prompt]),
+                               bb.corrected_view if prompt == "clear" else ap._round)
         except RuntimeError as e:
             print(f"{kind} seed {seed}: {e}")
             print("Stopped on an API error. Nothing was saved for this run; run again to resume.")

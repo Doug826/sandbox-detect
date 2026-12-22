@@ -2,10 +2,14 @@
 unwatched space could be, if a simulator carried light across it as a field
 on a grid. Order-of-magnitude translation, not a reanalysis of any data.
 
-Input: LHAASO's limit from GRB 221009A on energy-dependent photon speed,
-quadratic case, E_QG,2 > 6e-8 Planck energies (arXiv:2402.06009, abstract).
-Assumed convention (the usual one; not checked against the paper's text):
+Input: LHAASO's 95% limit from GRB 221009A on energy-dependent photon speed,
+quadratic subluminal case, E_QG,2 > 6.9e11 GeV (arXiv:2402.06009, Table I, the
+maximum-likelihood method; its cross-correlation method gives 4.7e11, which
+loosens the order-2 spacing by 1.5x). The paper's convention, checked:
     v(E) = c [1 - (3/2) (E / E_QG,2)^2]      (slower at high energy)
+Only n = 1 and n = 2 were fitted there, so orders above 2 are an illustration:
+they allow the speed deficit the quadratic limit allows at one chosen energy.
+Time is treated as continuous and the grid as fixed and uniform.
 
 A grid of spacing h using central differences of order p = 2m carries waves
 with  omega^2 = k^2 [1 - C_p (k h)^p],  C_p = 2 (m!)^2 / (2m + 2)!,
@@ -14,8 +18,7 @@ so the group speed is  1 - (p + 1) C_p (k h)^p / 2  along a grid axis.
 import math
 
 HBARC_GEV_M = 1.973269804e-16          # GeV m
-E_PLANCK_GEV = 1.220890e19
-EQG2_GEV = 6e-8 * E_PLANCK_GEV
+EQG2_GEV = 6.9e11
 
 
 def c_p(order):

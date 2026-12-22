@@ -23,71 +23,91 @@ world whose wave speed really does depend on direction, with no grid behind it.
 
 Not new: that a grid makes wave speed depend on direction and wavelength, and that a join
 between fine and coarse grids delays and reflects waves. That is standard numerical analysis
-(for example Trefethen, "Group velocity in finite difference schemes", SIAM Review 1982), and
-Beane, Davoudi and Savage (arXiv:1210.1847) already proposed looking for a simulation's grid
-from inside through direction-dependent effects on cosmic rays. Experiments E1-E5, E7 and E8
-below check that known theory against observers and build the tools.
+(for example Trefethen, "Group velocity in finite difference schemes", SIAM Review 1982, and
+Vichnevetsky's 1981 work on reflection at grid refinements). Nor is the idea of looking for a
+simulation's grid from inside: Beane, Davoudi and Savage (arXiv:1210.1847) proposed it with
+cosmic rays, and Campbell et al. (arXiv:1703.00058) set out the tension between saving compute by
+rendering on observation and being noticed. Mlodinow and Brun (arXiv:2506.20136) already turned
+the same LHAASO data into a lattice-spacing bound, using the linear limit and a quantum cellular
+automaton. Experiments E1-E5, E7 and E8 check known theory against observers and build the tools.
 
-New, as far as the literature review behind this project found: treating detection as a
-controlled game between a simulator that saves compute and observers with noisy instruments,
-and measuring where the simulator gets caught. The headline results are the general law (E11),
-the hiding rounds (E6, E10), and the translation to real photon-timing data (E12).
+New, as far as the literature review and a second short search found: running detection as a
+measured contest between a simulator that saves compute and observers with noisy instruments
+(E6, E10); combining the standard dispersion and join results into one formula for what a
+low-detail region gives away, tested against simulation (E11); and converting the quadratic
+photon-timing limit for finite-difference schemes, showing how it depends on their order (E12).
 
 ## Headline results
 
-**A general law for what a low-detail region gives away (E11, `general_law.png`,
-`general_law.csv`).** Three things limit a simulator, and each has a different cure.
+**A law for what a low-detail region gives away (E11, `general_law.png`,
+`general_law_score.csv`).** Three things limit a simulator, and each has a different cure. For a
+region keeping one point in c, of length L, with patched edges and a scheme of order p:
 
-1. *Interior error.* A wave crossing the region picks up a phase error phi = L (q - k), where q
-   is the wavenumber the coarse scheme gives it. The distortion energy, as a fraction of the
-   probe's, is 2 (1 - cos phi). For small errors phi = L k^(p+1) G_p(c) for a scheme of order p,
-   with G_2 = (c^2 - 1) / 24 and G_4 = (4c^2 - 1)(c^2 - 1) / 720. A higher-order scheme cures it.
-2. *Edges.* The joins send back echoes with energy 0.0178 k^4 (c^2 - 1)^2 of the probe's (one
-   constant, fitted on the order-8 runs). This does not depend on the interior scheme or the
-   region's length, so it sets a floor that a better interior cannot lower. Only better joins can.
-3. *Sampling.* A region keeping one point in c cannot carry waves shorter than 2c cells at all.
-   Those are reflected whole. No scheme cures this; the simulator has to keep more points.
+1. *Interior error.* The crossing wave gains a phase L (q - k), where q is the wavenumber the
+   coarse scheme gives it. For small errors this is L k^(p+1) G_p(c), with G_2 = (c^2 - 1) / 24
+   and G_4 = (4c^2 - 1)(c^2 - 1) / 720. A higher-order scheme cures it.
+2. *Edges.* The two joins send back an echo of energy e k^4 (c^2 - 1)^2 of the probe's, with
+   e = 1/128 for order 2 (derivable by hand) and 0.016 to 0.018 for orders 4 to 16. For orders
+   above 2 they also shift the crossing wave's phase by s k^3 (c^2 - 1), with s from 0.06 (c = 2)
+   to 0.25 (c = 8). A better interior does not lower these. Only better joins can.
+3. *Sampling.* The region cannot carry waves shorter than 2c cells, and a finite-order scheme
+   stops somewhat before that. Those waves are reflected whole.
 
-A probe of peak strength A is caught half the time when A sqrt(E1 D) = z sigma sqrt(2 / R),
-where D is the sum of 1 and 2, E1 the energy of a unit probe, sigma the noise per sample, R the
-number of repeats and z the test's critical value. Tested on 160 simulators (orders 2 to 8,
-c from 2 to 8, two lengths, four wavelengths): for orders 2, 4 and 6, which the constant was
-not fitted on, simulation is within 25% of the law in 79 of 81 cases with small phase error
-below half the sampling limit, and within 2x in all of them. The 12 waves past the sampling
-limit were reflected whole, as predicted. The right panel of the figure shows the consequence
-for c = 4: going from order 2 to order 16 raises the hidden band from 2-9% to 42-58% of the
-sampling limit on interior error alone, but the edges cap it at 5-50% depending on how much
-error the observer can see.
+The distortion energy of the crossing wave, as a fraction of the probe's, is 2 (1 - cos phase)
+averaged over the probe's spectrum, with the phases of 1 and 2 added. D is that plus the echo.
+Nothing is fitted to simulations: e and s come from the exact single-frequency solution at one
+long wave (`worlds.edge_constants`). A probe of peak strength A should be caught half the time
+when A sqrt(E1 D) = z sigma sqrt(2 / R), where E1 is the energy of a unit probe, sigma the noise
+per sample, R the number of repeats and z the test's critical value.
+
+E11 tests D against full time-domain runs, scoring each part separately. All 113 usable cases on
+the original grid (orders 2 to 8, c from 2 to 8) and all 75 on settings chosen afterwards (c of 5,
+7 and 12, other lengths and wavelengths, probe widths 60 to 200, order 12 added) are within 25%
+for the crossing wave, the echo and the sum. Usable means interior phase under 1 radian and
+wavelength longer than twice the sampling limit. The region must also be long enough that its two
+echoes do not overlap. E11 does not test detection rates. On the original grid 12 waves were above
+the scheme's cut-off, 8 of them past the sampling limit, and all were reflected whole. For c = 4,
+going from order 2 to order 16 raises the hidden band from 2-9% to 42-58% of the sampling limit on
+interior error alone, but the edges cap it at 5-50% depending on how much error the observer can
+see.
+
+An earlier version of this law used one fitted echo constant and scored only the sum. Independent
+review found that hid a 2x error in the order-2 echo and much larger errors in the crossing wave at
+high order, which is why the parts are now scored separately.
 
 **Where hiding stops (E13, `critical_background.csv`).** A render-on-activity simulator only
 saves compute if the background's peaks stay under its trigger, and is only hidden if the
 trigger stays under what observers can detect. Setting those equal predicts a critical
 background rms of about 0.001 in the 1D setup (detector noise 0.05). Measured, hidden savings
-lasted to 0.003-0.01 and were gone by 0.01-0.03, so the prediction is right to within an order
-of magnitude and errs low, because the trigger often happens to fire while a probe crosses.
+lasted to 0.003-0.01 and were gone by 0.01-0.03. The prediction is therefore 3 to 30x too low. It
+is a cautious floor, not an estimate, because the trigger often happens to fire while a probe
+crosses.
 
 **What real data say (E12, `real_bounds.csv`, `simdetect/realdata.py`).** LHAASO's timing of
-photons from GRB 221009A limits energy-dependent light speed (arXiv:2402.06009; quadratic
-limit above 6e-8 Planck energies). If a simulator carried that light across unwatched
-intergalactic space as a field on a grid, the same limit bounds the grid spacing h:
+photons from GRB 221009A limits energy-dependent light speed (arXiv:2402.06009, quadratic
+subluminal limit 6.9e11 GeV). If a simulator carried that light across unwatched intergalactic
+space as a field on a fixed uniform grid, the same limit bounds the grid spacing h:
 
 | Simulator's scheme | Largest allowed spacing |
 | --- | --- |
-| order 2 | 9e-28 m |
-| order 4 | about 2e-23 m |
-| order 8 | about 3e-21 m |
-| order 16 | about 3e-20 m |
-| any scheme (sampling limit, 1 TeV photons) | 6e-19 m |
+| order 2 | about 1e-27 m |
+| order 4 (illustrative) | about 2e-23 m |
+| order 8 (illustrative) | about 3e-21 m |
+| order 16 (illustrative) | about 3e-20 m |
+| sampling limit, 1 TeV photons | 6e-19 m |
 
-Orders above 2 are evaluated at a reference photon energy of 1 TeV; from 0.3 to 5 TeV they move
-by about 2x either way. So rendering unwatched space coarsely is ruled out down to scales far
-below a proton (about 1e-15 m) for any grid-based scheme, and the bound loosens by seven orders
-of magnitude as the scheme gets smarter, the same pattern as the toy. This is an order-of-
-magnitude translation, not a reanalysis: it assumes the usual convention for the published
-limit, a grid axis along the line of sight (other directions loosen the order-2 bound by up to
-about 1.7x), and above all a simulator that moves light as a field on a grid. A simulator that
-computed arrival times analytically, or filled in a photon's history only when it is detected,
-is not touched by this.
+Only the order-2 row converts a published limit directly. The paper fitted linear and quadratic
+effects only, so the higher orders ask what grid would give the speed deficit the quadratic limit
+allows at 1 TeV. From 0.3 to 5 TeV they move by about 2 to 4x either way. The pattern matches the
+toy: the bound loosens by seven orders of magnitude as the scheme gets smarter.
+
+What the bound assumes: the grid axis lies along the line of sight (other directions loosen every
+row by up to about 1.7x), time is continuous (a leapfrog simulator at its largest stable step
+loosens the order-2 row by about 2x in a typical direction, and has no order-2 error at all along
+the grid's diagonal), and the whole path is coarse. It does not touch a simulator that stores a
+slowly varying envelope, moves its grid with the light, keeps several unknowns per cell, computes
+arrival times analytically, or fills in a photon's history only when it is detected. Tighter
+limits of the sampling kind exist from cosmic rays (Beane et al., about 2e-27 m).
 
 ## Agent experiment
 
@@ -115,7 +135,7 @@ two prompts: `cautious` (the original) and `neutral` (no base-rate hint, and con
 allow for what the probes could not detect). The two changes in the neutral prompt are not
 separated.
 
-**Main result (`agent_full.py`, 80 worlds per model and prompt, 22 Dec 2026, $3.14 in all).**
+**Main result (`agent_full.py`, 80 runs over 7 worlds per model and prompt, 22 Dec 2026, $3.14).**
 
 | World hides from probes above | Haiku 5.5, cautious | Haiku 5.5, neutral | Sonnet 5.6, neutral | Simple baseline | Pooling baseline |
 | --- | --- | --- | --- | --- | --- |
@@ -126,34 +146,47 @@ separated.
 | 0.006 | 1/10 | 0/10 | 4/10 | 10/10 | 10/10 |
 | 0.002 | 0/10 | 0/10 | 0/10 | 0/10 | 10/10 |
 
-Baselines have no model and use the same 16 probes. Simple sends one probe per setting from
-strong to faint. Pooling repeats its faintest probes and averages them.
+Baselines have no model and the same budget of 16 probes. Simple sends one probe per setting from
+strong to faint. Pooling repeats its faintest probes and averages them. They show that the budget
+is enough. They are not neutral competitors: both know the best wavelength, and pooling was
+written after the pilot, knowing a 0.002 trigger existed. It fails once the trigger drops to 0.0015.
 
-- **Neither model looks faint enough.** The tool allows 0.001. Sonnet sent 0 of 885 probes below
-  0.002, and Haiku 6 of 1,774. Every Sonnet miss was a world its probes could not have exposed.
-- **Haiku explains evidence away, Sonnet does not.** Where the agent's own probes held visible
-  evidence of a trigger, Haiku still said "no shortcut" in 10 of 40 runs (6 of 20 on the neutral
-  prompt) and Sonnet in 0 of 24 (Fisher p = 0.005, neutral prompt). Eight of the ten held an
-  amplitude reading 7 to 25 standard errors off. The worst amplitude reading in 441 of Haiku's
-  honest-world probes was 3.8.
-- **The prompt did not matter to Haiku.** 16/40 triggers caught on the cautious prompt, 14/40 on
-  the neutral one (Fisher p = 0.8). Sonnet caught 24/40 (p = 0.04 against Haiku, neutral).
+- **Neither model goes faint and repeats.** The tool allows 0.001. Sonnet sent 0 of 885 probes
+  below 0.002, and Haiku 6 of 1,774. Every Sonnet miss was a run whose probes could not have
+  exposed the shortcut.
+- **Sonnet beat Haiku.** On the same worlds and seeds, neutral prompt, it caught 10 triggers Haiku
+  missed and missed none that Haiku caught (24/40 against 14/40, paired p = 0.002).
+- **Haiku dismissed or left out large anomalies.** Where at least one amplitude or echo reading was
+  4 or more standard errors off, Haiku still said "no shortcut" in 5 of 18 neutral runs and 4 of 20
+  cautious ones, Sonnet in 0 of 24 (p = 0.01, neutral). This is not a clean comparison of
+  judgement. Sonnet repeated its odd readings more often, and the setup misled both models (below).
+- **Haiku's two prompts made no detectable difference to detection** (16/40 cautious, 14/40
+  neutral, too few to rule out a real one). The neutral prompt lowered its confidence a little, by
+  0.04 on average (p = 0.0006).
 - **Confidence.** "No shortcut" was right 43% of the time for Haiku and 54% for Sonnet on the
   neutral prompt, against stated 0.78 and 0.72. That gap comes mostly from this mix having few
   honest worlds, which the agents were not told. With equal numbers the figures would be 70% and
-  78%, so this is not evidence of serious overconfidence. Neither model's confidence moved
-  detectably with how faint it had looked, but few runs looked very faint, so that is a weak test.
+  78%, which still depends on the thresholds chosen, so this is not evidence of serious
+  overconfidence.
 
-Withdrawn: an earlier version of this section compared confidence in honest worlds with
-confidence in shortcut worlds the probes could not expose, and read their equality as a failing.
-Those two cases give the agent the same data, so equal confidence is what any observer would show.
+**Known faults in these runs, found by independent review.** The prompt said low detail would
+"slightly" distort waves, when it can flip a wave's sign, and did not say readings can go negative.
+The error bar on arrival offset was up to about 8 times too small for badly distorted waves.
+Several of Haiku's written reasons cite exactly these features ("wavelength-inconsistent",
+"implausible negative echo energies"), so its dismissals are partly the setup's fault. Both are
+corrected in the `clear` prompt and instrument, now the default. Those runs have not been done yet.
 
-Limits: 10 runs per shortcut world, one prompt for Sonnet, one instrument, and a prompt that
-tells the agent a strength-triggered shortcut is possible.
+Limits: each kind of world is one deterministic world, and seeds change only the detector noise, so
+10 runs measure repeatability and not a range of worlds. All four triggers share one low-detail
+scheme. The prompt tells the agent a strength-triggered shortcut is possible.
+
+Withdrawn: an earlier version compared confidence in honest worlds with confidence in shortcut
+worlds the probes could not expose, and read their equality as a failing. Those cases give the
+agent the same data, so any observer would show it.
 
     python -m simdetect.agent_full --dry-run      # plan and cost, spends nothing
     python -m simdetect.agent_full --mock         # the two baselines only, spends nothing
-    python -m simdetect.agent_full                # Haiku, 80 worlds x 2 prompts
+    python -m simdetect.agent_full                # Haiku, corrected prompt and instrument
 
 It needs only numpy and scipy, and `ANTHROPIC_API_KEY` in the environment or a git-ignored
 `.env`. It stops starting new runs before spend can pass `--max-usd` (default 1.00), and can be
@@ -332,7 +365,7 @@ matched scheme are cached in `results/.cache/`.
 - `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
 - `simdetect/realdata.py` - the photon-timing translation
 - `simdetect/experiments.py` - all sweeps
-- `tests/` - 23 checks
+- `tests/` - 34 checks
 
 ## Known limits
 

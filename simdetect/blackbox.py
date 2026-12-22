@@ -101,22 +101,37 @@ class World:
             z = (np.sum(d[win] * s[win]) + 1j * np.sum(d[win] * sq[win])) / e1
             ef = (np.sum(u[echo] ** 2) - noise_floor) / (amplitude**2 * e1)
             # in-phase ratio, not |z|: stays unbiased when the probe is faint
-            return float(z.real / amplitude), float(np.angle(z) / k0), float(ef)
+            return float(z.real / amplitude), float(np.angle(z) / k0), float(ef), float(z.imag / amplitude)
 
         ideal = measure(down, upst, 0.0)                     # what a noiseless instrument would read
         ideal_z = max(abs(ideal[0] - 1) / se_amp, abs(ideal[1]) / (se_amp / k0), abs(ideal[2]) / se_echo)
         down = down + sd * self.rng.standard_normal(len(down))
         upst = upst + sd * self.rng.standard_normal(len(upst))
-        amp, off, ef = measure(down, upst, n_echo * sd**2)
+        amp, off, ef, quad = measure(down, upst, n_echo * sd**2)
         out = {
             "wavelength": round(wavelength, 2), "amplitude": amplitude,
             "amplitude_ratio": amp, "amplitude_ratio_se": float(se_amp),
             "arrival_offset_cells": off, "arrival_offset_se": float(se_amp / k0),
             "echo_energy_fraction": ef, "echo_se": float(se_echo),
+            "_out_of_step": quad,                            # shown on the corrected instrument only
+            "_ideal_z_clear": float(max(np.hypot(ideal[0] - 1, ideal[3]) / se_amp, abs(ideal[2]) / se_echo)),
             "_ideal_z": float(ideal_z),                      # hidden from the agent
         }
         self.log.append(out)
         return out
+
+
+def corrected_view(m):
+    """What the corrected instrument shows. arrival_offset is dropped: its error
+    bar assumes a full-size wave, and is up to about 8x too small once a wave is
+    badly distorted. The in-step and out-of-step parts carry the same information
+    with error bars that stay right. Readings are rounded to their error bar."""
+    def r(v, se):
+        return round(float(v), max(0, 1 - int(np.floor(np.log10(se)))))
+    a, e = m["amplitude_ratio_se"], m["echo_se"]
+    return {"wavelength": m["wavelength"], "amplitude": m["amplitude"],
+            "in_step": r(m["amplitude_ratio"], a), "out_of_step": r(m["_out_of_step"], a), "in_and_out_se": float(f"{a:.2g}"),
+            "echo_energy_fraction": r(m["echo_energy_fraction"], e), "echo_se": float(f"{e:.2g}")}
 
 
 def _zs(m):
@@ -153,8 +168,8 @@ def pooling_observer(world, budget=16):
     return ("shortcut" if worst > 4.0 else "no_shortcut"), worst
 
 
-def evidence_in_probes(log):
+def evidence_in_probes(log, key="_ideal_z"):
     """How far from honest the agent's own probes were, for a noiseless ideal
     analyst pooling all of them. Below about 4 the shortcut was not visible in
     the data the agent chose to collect."""
-    return float(np.sqrt(sum(p["_ideal_z"] ** 2 for p in log)))
+    return float(np.sqrt(sum(p[key] ** 2 for p in log)))

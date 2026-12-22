@@ -379,3 +379,40 @@ def bulk_phase(k, region):
     the general detectability law uses. Edge effects are not included."""
     q = coarse_wavenumber(k, region)
     return None if q is None else region.L * (q - k)
+
+
+_EDGE = {}
+
+
+def edge_constants(order, c, dt=0.5, k=0.02):
+    """What the two joins add for long waves with patched edges, whatever the
+    interior length: echo energy / [k^4 (c^2-1)^2] and extra crossing phase /
+    [k^3 (c^2-1)]. Taken from the exact single-frequency solution at one long
+    wave, averaged over region lengths so the two echoes' interference cancels.
+    By hand, order 2 gives 1/128 and no extra phase."""
+    if (order, c, dt, k) not in _EDGE:
+        om = (2 / dt) * np.arcsin(dt * np.sin(k / 2))
+        echo, phase = [], []
+        for L in range(60 * c, 60 * c + int(np.pi / k) + 1, c):
+            region = LazyRegion(2000, L, c, "patched", f"order{order}")
+            T, R = lazy_transfer_general(om, region, dt)
+            echo.append(abs(R) ** 2)
+            phase.append(np.angle(T * np.exp(-1j * bulk_phase(k, region))))
+        _EDGE[order, c, dt, k] = (float(np.mean(echo)) / (k**4 * (c * c - 1) ** 2),
+                                  float(np.mean(phase)) / (k**3 * (c * c - 1)))
+    return _EDGE[order, c, dt, k]
+
+
+def general_law(order, c, L, k0, width):
+    """(crossing distortion, echo) as fractions of the probe's energy, for a
+    probe of peak wavenumber k0 and Gaussian width `width`, patched edges.
+    Nothing is fitted to simulations. Meant for interior phase under 1 radian,
+    k0 c under half the sampling limit, and a region long enough that its two
+    echoes do not overlap."""
+    region = LazyRegion(2000, L, c, "patched", f"order{order}")
+    e_const, p_const = edge_constants(order, c)
+    ks = np.linspace(max(k0 - 4 / width, 1e-3), k0 + 4 / width, 81)
+    wt = np.exp(-((ks - k0) * width) ** 2)
+    wt /= wt.sum()
+    phase = np.array([bulk_phase(k, region) or 0.0 for k in ks]) + p_const * ks**3 * (c * c - 1)
+    return float(np.sum(wt * 2 * (1 - np.cos(phase)))), float(e_const * (c * c - 1) ** 2 * np.sum(wt * ks**4))

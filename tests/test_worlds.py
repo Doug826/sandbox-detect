@@ -320,9 +320,9 @@ def test_main_loop_runs_both_prompts_resumes_and_counts_cut_replies(tmp_path, mo
     monkeypatch.setattr(af, "OUT", tmp_path)
     monkeypatch.setattr(ap, "load_key", lambda: "fake")
     monkeypatch.setattr(ap, "call_api", fake)
-    monkeypatch.setattr("sys.argv", ["agent_full", "--limit", "2"])
+    monkeypatch.setattr("sys.argv", ["agent_full", "--limit", "2", "--prompt", "both"])
     af.main()
-    assert len(list((tmp_path / "runs").glob("*.json"))) == 4 and set(calls) == set(ap.PROMPTS.values())
+    assert len(list((tmp_path / "runs").glob("*.json"))) == 4 and set(calls) == {ap.PROMPTS["cautious"], ap.PROMPTS["neutral"]}
     assert "cut off by the length cap: 2" in capsys.readouterr().out
     n = len(calls)
     af.main()
@@ -344,3 +344,33 @@ def test_forced_submit_falls_back_when_the_model_refuses_it(monkeypatch):
     monkeypatch.setattr(ap.urllib.request, "urlopen", fake_open)
     assert ap.call_api("k", "claude-sonnet-5-6", [], True, "sys") == {"ok": 1}
     assert len(bodies) == 2 and bodies[1]["system"] == "sys"
+
+
+def test_law_edge_constant_matches_the_hand_result_for_order_2():
+    for c in (2, 4, 8):
+        e, s = w.edge_constants(2, c)
+        assert abs(e * 128 - 1) < 0.05 and abs(s) < 1e-3
+
+
+def test_law_predicts_crossing_and_echo_separately_on_an_unseen_case():
+    from simdetect import experiments as ex
+    r = ex._law_task((6, 5, 500, 0.15, 100))
+    assert abs(r[7] / r[9] - 1) < 0.25 and abs(r[8] / r[10] - 1) < 0.25
+
+
+def test_corrected_instrument_has_honest_error_bars_even_for_badly_distorted_waves():
+    from simdetect import blackbox as bb
+    for kind, wl, amp in (("trigger_020", 20, 0.01), ("trigger_020", 40, 0.004), ("control", 20, 0.0015)):
+        world = bb.World(kind, 3)
+        logs = [world.probe(wl, amp) for _ in range(150)]
+        for key in ("amplitude_ratio", "_out_of_step"):
+            sd = np.std([m[key] for m in logs])
+            assert 0.8 < sd / logs[0]["amplitude_ratio_se"] < 1.25
+    seen = bb.corrected_view(logs[0])
+    assert not any(k.startswith("_") or "offset" in k for k in seen)
+
+
+def test_clear_prompt_describes_the_corrected_readings():
+    from simdetect import agent_pilot as ap
+    t = ap.PROMPTS["clear"]
+    assert "in_step" in t and "slightly" not in t and "offset" not in t and "Honest worlds are common" not in t

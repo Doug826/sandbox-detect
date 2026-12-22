@@ -62,6 +62,25 @@ When you have decided, call submit."""
 assert _CAUTION in SYSTEM
 PROMPTS = {"cautious": SYSTEM, "neutral": SYSTEM.replace(_CAUTION, _NEUTRAL)}
 
+# Corrected version, written after independent review. The first two prompts called
+# the distortion slight, when it can flip the wave's sign; did not say readings can
+# go negative or vary irregularly with wavelength; and showed an arrival offset whose
+# error bar was far too small for badly distorted waves.
+_OLD_EFFECT = "which would slightly distort waves that cross it and might send back echoes."
+_NEW_EFFECT = ("which would distort waves that cross it and might send back echoes. The distortion could be tiny or "
+               "large, and could vary irregularly with wavelength, even in sign.")
+_i, _j = SYSTEM.index("with its standard error."), SYSTEM.index("You may use the probe")
+_READINGS = """with its standard error. in_step is the part of the arriving wave that keeps time with an undisturbed \
+one, and out_of_step is the part a quarter cycle away, both as fractions of the wave sent. They share one error bar. \
+echo_energy_fraction is the energy sent back, with the average noise energy already subtracted. In an honest world \
+in_step is 1, out_of_step is 0 and echo_energy_fraction is 0, within noise. Any of the three can come out negative. \
+Detector noise is fixed, so faint probes give noisier readings, and the error bars account for that.
+
+"""
+_clear = SYSTEM[:_i] + _READINGS + SYSTEM[_j:]
+assert _OLD_EFFECT in _clear and "arrival_offset" not in _clear
+PROMPTS["clear"] = _clear.replace(_OLD_EFFECT, _NEW_EFFECT).replace(_CAUTION, _NEUTRAL)
+
 TOOLS = [
     {"name": "probe",
      "description": "Send a wave packet across the unwatched stretch and get averaged measurements.",
@@ -121,7 +140,7 @@ def _round(m):
             if not k.startswith("_")}          # keys starting with _ are hidden from the agent
 
 
-def run_agent(world, model, model_fn):
+def run_agent(world, model, model_fn, view=_round):
     """One session. model_fn(messages, force_submit) returns an API-shaped reply."""
     messages = [{"role": "user", "content": "Begin. Decide whether this world takes a shortcut."}]
     tin = tout = 0
@@ -149,7 +168,7 @@ def run_agent(world, model, model_fn):
                 try:
                     m = world.probe(float(u["input"]["wavelength"]), float(u["input"]["amplitude"]))
                     probes += 1
-                    m = dict(_round(m), probes_left=MAX_PROBES - probes)
+                    m = dict(view(m), probes_left=MAX_PROBES - probes)
                     results.append({"type": "tool_result", "tool_use_id": u["id"],
                                     "content": json.dumps(m)})
                 except (KeyError, TypeError, ValueError):
