@@ -108,25 +108,48 @@ and adding a test over the whole allowed range). Its files are kept in
 
 **First full run (claude-haiku-5-5, 80 runs, $0.218), superseded.** Haiku caught 30/30 of the
 always-coarse and 0.05 worlds, 2/10 at 0.02 and 0/20 at 0.006 and 0.002, with no false alarms in
-20 honest worlds and the same confidence (0.82 against 0.83) whether or not its probes could have
-shown a shortcut. Two problems make it provisional. A 700-token reply cap cut some replies off,
+20 honest worlds. Two problems make it provisional. A 700-token reply cap cut some replies off,
 mostly in runs where the agent had found something odd. And the prompt said honest worlds are
-common, which is untrue of this mix (20 of 80) and may cause both the caution and the
-confidence. The rerun raises the cap to 4,000, counts cut-off replies, and runs every world under
+common, which is untrue of this mix (20 of 80). The rerun raises the cap to 4,000, counts cut-off replies, and runs every world under
 two prompts: `cautious` (the original) and `neutral` (no base-rate hint, and confidence defined to
 allow for what the probes could not detect). The two changes in the neutral prompt are not
 separated.
 
-**Design (`agent_full.py`, 80 worlds per model and prompt).** 20 honest worlds and 10 each of
-the six shortcut worlds, on seeds the pilot never used. Besides detection it scores whether the
-agent knew what its own probes could not show: for each run it works out how visible the
-shortcut was to an ideal analyst pooling the agent's probes, splits misses into "evidence was
-there" and "its probes could not have shown it", and compares the confidence it gave in the
-second case with its confidence in honest worlds. Two baselines with no model use the same 16
-probes. The simple one (one probe per setting) catches everything down to the 0.006 trigger and
-misses the 0.002 one, 0/10. The pooling one (repeats its faintest probes and averages) catches
-all six shortcut worlds 10/10. Neither raises a false alarm in 20 honest worlds, so the hardest
-world can be caught within the budget.
+**Main result (`agent_full.py`, 80 worlds per model and prompt, 22 Dec 2026, $3.14 in all).**
+
+| World hides from probes above | Haiku 5.5, cautious | Haiku 5.5, neutral | Sonnet 5.6, neutral | Simple baseline | Pooling baseline |
+| --- | --- | --- | --- | --- | --- |
+| Honest (false alarms) | 0/20 | 0/20 | 1/20 | 0/20 | 0/20 |
+| Always low detail, two kinds | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 |
+| 0.05 | 8/10 | 9/10 | 10/10 | 10/10 | 10/10 |
+| 0.02 | 7/10 | 5/10 | 10/10 | 10/10 | 10/10 |
+| 0.006 | 1/10 | 0/10 | 4/10 | 10/10 | 10/10 |
+| 0.002 | 0/10 | 0/10 | 0/10 | 0/10 | 10/10 |
+
+Baselines have no model and use the same 16 probes. Simple sends one probe per setting from
+strong to faint. Pooling repeats its faintest probes and averages them.
+
+- **Neither model looks faint enough.** The tool allows 0.001. Sonnet sent 0 of 885 probes below
+  0.002, and Haiku 6 of 1,774. Every Sonnet miss was a world its probes could not have exposed.
+- **Haiku explains evidence away, Sonnet does not.** Where the agent's own probes held visible
+  evidence of a trigger, Haiku still said "no shortcut" in 10 of 40 runs (6 of 20 on the neutral
+  prompt) and Sonnet in 0 of 24 (Fisher p = 0.005, neutral prompt). Eight of the ten held an
+  amplitude reading 7 to 25 standard errors off. The worst amplitude reading in 441 of Haiku's
+  honest-world probes was 3.8.
+- **The prompt did not matter to Haiku.** 16/40 triggers caught on the cautious prompt, 14/40 on
+  the neutral one (Fisher p = 0.8). Sonnet caught 24/40 (p = 0.04 against Haiku, neutral).
+- **Confidence.** "No shortcut" was right 43% of the time for Haiku and 54% for Sonnet on the
+  neutral prompt, against stated 0.78 and 0.72. That gap comes mostly from this mix having few
+  honest worlds, which the agents were not told. With equal numbers the figures would be 70% and
+  78%, so this is not evidence of serious overconfidence. Neither model's confidence moved
+  detectably with how faint it had looked, but few runs looked very faint, so that is a weak test.
+
+Withdrawn: an earlier version of this section compared confidence in honest worlds with
+confidence in shortcut worlds the probes could not expose, and read their equality as a failing.
+Those two cases give the agent the same data, so equal confidence is what any observer would show.
+
+Limits: 10 runs per shortcut world, one prompt for Sonnet, one instrument, and a prompt that
+tells the agent a strength-triggered shortcut is possible.
 
     python -m simdetect.agent_full --dry-run      # plan and cost, spends nothing
     python -m simdetect.agent_full --mock         # the two baselines only, spends nothing

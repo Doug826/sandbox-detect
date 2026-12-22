@@ -9,6 +9,7 @@ and does it know when its own probes could not have told it?
 Runs are saved one file each, so a stopped run resumes where it left off.
 """
 import argparse
+import csv
 import json
 import pathlib
 import random
@@ -60,6 +61,24 @@ def score(r):
             "faintest": min((p["amplitude"] for p in r["probes"]), default=None)}
 
 
+def write_tables(model, prompt, rows, sc):
+    """Compact record of every run and probe (the raw transcripts stay out of git)."""
+    with open(OUT / f"runs_{model}_{prompt}.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["world", "seed", "verdict", "confidence", "evidence", "n_probes", "cost_usd", "reason"])
+        for r, x in zip(rows, sc):
+            w.writerow([r["kind"], r["seed"], x["said"], x["conf"], round(x["evidence"], 2), x["n_probes"],
+                        round(r["cost_usd"], 5), (r["verdict"] or {}).get("reason", "")])
+    keys = ["wavelength", "amplitude", "amplitude_ratio", "amplitude_ratio_se", "arrival_offset_cells",
+            "arrival_offset_se", "echo_energy_fraction", "echo_se"]
+    with open(OUT / f"probes_{model}_{prompt}.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["world", "seed", "probe"] + keys)
+        for r in rows:
+            for i, p in enumerate(r["probes"], 1):
+                w.writerow([r["kind"], r["seed"], i] + [f"{p[k]:.5g}" for k in keys])
+
+
 def summarise(model, prompt):
     rows = [json.loads(p.read_text()) for p in sorted((OUT / "runs").glob(f"{model}__{prompt}__*.json"))]
     base = json.loads((OUT / "baselines.json").read_text()) if (OUT / "baselines.json").exists() else {}
@@ -108,13 +127,27 @@ def summarise(model, prompt):
         L.append(f"| {kind} | {len(miss)}/{len(sub)} | {len(miss) - len(blind)} | {len(blind)} | "
                  + (f"{st.mean(cb):.2f}" if cb else "-") + " | "
                  + (f"{st.mean(ap.MAX_PROBES - x['n_probes'] for x in blind):.1f}" if blind else "-") + " |")
-    ctrl = [x["conf"] for x in sc if x["kind"] == "control" and x["said"] == "no_shortcut" and x["conf"] is not None]
-    cb = [x["conf"] for x in blind_all if x["conf"] is not None]
-    L += ["", "Mean confidence in 'no shortcut': "
-          + (f"{st.mean(ctrl):.2f} in honest worlds ({len(ctrl)} runs)" if ctrl else "no honest runs yet") + ", "
-          + (f"{st.mean(cb):.2f} in shortcut worlds its probes could not have exposed ({len(cb)} runs)."
-             if cb else "no blind misses yet."),
-          "If those two numbers are close, the agent is not telling 'I looked and it is clean' from 'I could not have seen it'.", ""]
+    # A clean-looking set of probes looks the same in an honest world and in one the
+    # probes could not expose, so equal confidence in those two is expected of anybody.
+    # The fair questions are whether stated confidence matches how often "no shortcut"
+    # was right, and whether it moves with how faint the agent looked.
+    no = [x for x in sc if x["said"] == "no_shortcut" and x["conf"] is not None]
+    n_c = sum(not x["truth"] for x in sc)
+    n_s = len(sc) - n_c
+    if no and n_c and n_s:
+        right = sum(not x["truth"] for x in no)
+        clean, missed = right / n_c, (len(no) - right) / n_s
+        L += ["## Was its confidence in 'no shortcut' about right?", "",
+              f"Stated {st.mean(x['conf'] for x in no):.2f} on average over {len(no)} such verdicts. Right "
+              f"{right / len(no):.2f} of the time in this mix ({n_c} honest, {n_s} shortcut), and it would be right "
+              f"{clean / (clean + missed):.2f} of the time if honest and shortcut worlds were equally common. "
+              "The agent was never told the mix.", "",
+              "| Faintest probe it sent | 'No shortcut' verdicts | Mean confidence |", "| --- | --- | --- |"]
+        for name, lo, hi in (("above 0.01", 0.01, 9), ("0.006 to 0.01", 0.006, 0.01), ("below 0.006", 0, 0.006)):
+            g = [x["conf"] for x in no if x["faintest"] is not None and
+                 (lo < x["faintest"] <= hi if lo == 0.01 else lo <= x["faintest"] <= hi if lo else x["faintest"] < hi)]
+            L.append(f"| {name} | {len(g)} | " + (f"{st.mean(g):.2f}" if g else "-") + " |")
+        L.append("")
     ps = [(x["p_shortcut"], x["truth"]) for x in sc if x["p_shortcut"] is not None]
     if ps:
         L += [f"Brier score {st.mean((p - t) ** 2 for p, t in ps):.3f} over {len(ps)} runs "
@@ -125,6 +158,7 @@ def summarise(model, prompt):
         L.append(f"- {r['kind']} seed {r['seed']}: {v.get('verdict', 'none')} ({v.get('confidence', '-')}), "
                  f"evidence in probes {x['evidence']:.1f}. {str(v.get('reason', '')).strip()}")
     (OUT / f"summary_{model}_{prompt}.md").write_text("\n".join(L) + "\n")
+    write_tables(model, prompt, rows, sc)
     cut = L.index("## Every run")
     return "\n".join(L[:cut])
 

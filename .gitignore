@@ -5,3 +5,5 @@ results/.cache/
 simdetect/_plane.so
 .env
 results/agent_pilot/runs/
+results/agent_full/runs/
+results/agent_full_v1_cap700/runs/
