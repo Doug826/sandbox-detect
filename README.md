@@ -135,16 +135,21 @@ two prompts: `cautious` (the original) and `neutral` (no base-rate hint, and con
 allow for what the probes could not detect). The two changes in the neutral prompt are not
 separated.
 
-**Main result (`agent_full.py`, 80 runs over 7 worlds per model and prompt, 22 Dec 2026, $3.14).**
+**Main result (`agent_full.py`, 80 runs over 7 worlds per column, 22-23 Dec 2026, $3.33).**
 
-| World hides from probes above | Haiku 5.5, cautious | Haiku 5.5, neutral | Sonnet 5.6, neutral | Simple baseline | Pooling baseline |
-| --- | --- | --- | --- | --- | --- |
-| Honest (false alarms) | 0/20 | 0/20 | 1/20 | 0/20 | 0/20 |
-| Always low detail, two kinds | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 |
-| 0.05 | 8/10 | 9/10 | 10/10 | 10/10 | 10/10 |
-| 0.02 | 7/10 | 5/10 | 10/10 | 10/10 | 10/10 |
-| 0.006 | 1/10 | 0/10 | 4/10 | 10/10 | 10/10 |
-| 0.002 | 0/10 | 0/10 | 0/10 | 0/10 | 10/10 |
+| World hides from probes above | Haiku 5.5, corrected setup | Haiku 5.5, cautious | Haiku 5.5, neutral | Sonnet 5.6, neutral | Simple baseline | Pooling baseline |
+| --- | --- | --- | --- | --- | --- | --- |
+| Honest (false alarms) | 0/20 | 0/20 | 0/20 | 1/20 | 0/20 | 0/20 |
+| Always low detail, two kinds | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 |
+| 0.05 | 10/10 | 8/10 | 9/10 | 10/10 | 10/10 | 10/10 |
+| 0.02 | 6/10 | 7/10 | 5/10 | 10/10 | 10/10 | 10/10 |
+| 0.006 | 0/10 | 1/10 | 0/10 | 4/10 | 10/10 | 10/10 |
+| 0.002 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 10/10 |
+
+The corrected setup fixes two faults that independent review found in the other three model
+columns. Their prompt said low detail would "slightly" distort waves, when it can flip a wave's
+sign, and did not say readings can go negative. Their error bar on arrival offset was up to about
+8 times too small for badly distorted waves.
 
 Baselines have no model and the same budget of 16 probes. Simple sends one probe per setting from
 strong to faint. Pooling repeats its faintest probes and averages them. They show that the budget
@@ -152,33 +157,31 @@ is enough. They are not neutral competitors: both know the best wavelength, and 
 written after the pilot, knowing a 0.002 trigger existed. It fails once the trigger drops to 0.0015.
 
 - **Neither model goes faint and repeats.** The tool allows 0.001. Sonnet sent 0 of 885 probes
-  below 0.002, and Haiku 6 of 1,774. Every Sonnet miss was a run whose probes could not have
+  below 0.002, and Haiku 11 of 2,755 over its three setups. Fixing the setup did not change this:
+  Haiku caught 16/40 triggers with it, against 16/40 and 14/40 before. Every Sonnet miss was a run whose probes could not have
   exposed the shortcut.
 - **Sonnet beat Haiku.** On the same worlds and seeds, neutral prompt, it caught 10 triggers Haiku
   missed and missed none that Haiku caught (24/40 against 14/40, paired p = 0.002).
-- **Haiku dismissed or left out large anomalies.** Where at least one amplitude or echo reading was
-  4 or more standard errors off, Haiku still said "no shortcut" in 5 of 18 neutral runs and 4 of 20
-  cautious ones, Sonnet in 0 of 24 (p = 0.01, neutral). This is not a clean comparison of
-  judgement. Sonnet repeated its odd readings more often, and the setup misled both models (below).
-- **Haiku's two prompts made no detectable difference to detection** (16/40 cautious, 14/40
+- **Haiku's habit of dismissing evidence was at least partly my setup.** Count the runs where a
+  probe that did reach the shortcut gave a reading 4 or more standard errors off. Haiku still said
+  "no shortcut" in 3 of 19 (cautious) and 5 of 18 (neutral), but in 1 of 17 with the corrected
+  setup. Sonnet did so in 0 of 24 on the faulty one. The drop from 5/18 to 1/17 could be chance
+  (p = 0.18), and 1/17 is not distinguishable from Sonnet's 0/24 (p = 0.4). So these runs do not
+  show that Haiku weighs evidence worse than Sonnet.
+- **The cautious and neutral prompts made no detectable difference to detection** (16/40 cautious, 14/40
   neutral, too few to rule out a real one). The neutral prompt lowered its confidence a little, by
   0.04 on average (p = 0.0006).
 - **Confidence.** "No shortcut" was right 43% of the time for Haiku and 54% for Sonnet on the
   neutral prompt, against stated 0.78 and 0.72. That gap comes mostly from this mix having few
-  honest worlds, which the agents were not told. With equal numbers the figures would be 70% and
+  honest worlds, which the agents were not told (Haiku on the corrected setup: 45% against 0.77).
+  With equal numbers the figures would be 70% and
   78%, which still depends on the thresholds chosen, so this is not evidence of serious
   overconfidence.
 
-**Known faults in these runs, found by independent review.** The prompt said low detail would
-"slightly" distort waves, when it can flip a wave's sign, and did not say readings can go negative.
-The error bar on arrival offset was up to about 8 times too small for badly distorted waves.
-Several of Haiku's written reasons cite exactly these features ("wavelength-inconsistent",
-"implausible negative echo energies"), so its dismissals are partly the setup's fault. Both are
-corrected in the `clear` prompt and instrument, now the default. Those runs have not been done yet.
-
 Limits: each kind of world is one deterministic world, and seeds change only the detector noise, so
 10 runs measure repeatability and not a range of worlds. All four triggers share one low-detail
-scheme. The prompt tells the agent a strength-triggered shortcut is possible.
+scheme. The prompt tells the agent a strength-triggered shortcut is possible. Sonnet has
+not been run on the corrected setup.
 
 Withdrawn: an earlier version compared confidence in honest worlds with confidence in shortcut
 worlds the probes could not expose, and read their equality as a failing. Those cases give the
