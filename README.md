@@ -53,7 +53,7 @@ The AI runs cost money and need an Anthropic API key in `ANTHROPIC_API_KEY` or a
 
 ## How this was made
 
-I chose the question and the direction and ran the AI tests on my own account. Claude, Anthropic's AI model, wrote the code, worked out the formula and drafted the text. Separate Claude sessions then reviewed the work. They found real mistakes, which are fixed, and `RESULTS.md` says where a claim changed. No physicist or numerical analyst has checked it, and Claude models testing Claude models is worth bearing in mind.
+I directed Claude, Anthropic's AI model, throughout the project. I chose the question, decided which directions to take and ran the AI tests on my own account. Claude wrote the code, worked out the formula and drafted the text. Separate Claude sessions then reviewed the work. They found real mistakes, which are fixed, and `RESULTS.md` says where a claim changed. No physicist or numerical analyst has checked it, and Claude models testing Claude models is worth bearing in mind.
 
 ## Earlier work this builds on
 
