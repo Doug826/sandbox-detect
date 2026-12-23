@@ -1,12 +1,12 @@
 # Can a simulated world hide its shortcuts?
 
-A simulation can save computing power by skipping detail nobody seems to be watching, the way a video game doesn't draw what's behind you. I built small simulated worlds that do this, then tested whether something inside could tell. Some of the testers were simple scripts and some were AI models.
+A simulation can save computing power by skipping detail nobody seems to be watching, the way a video game doesn't draw what's behind you. This project builds small simulated worlds that do this, then tests whether something inside can tell. Some of the testers were simple scripts and some were AI models.
 
 Doug Christopher, 23 December 2026. Exploratory work, not peer reviewed. These are toy worlds, and they say nothing directly about whether our own universe is simulated.
 
 ## Main results
 
-**The AI models rarely looked where a shortcut would hide.** Some of my worlds switch to full detail when they sense a strong test wave, so only faint waves can expose them. With 16 test waves each, Claude Haiku 5.5 caught 16 of 40 such runs and Claude Sonnet 5.6 caught 24. A script that sent very faint waves and averaged repeats caught all 40 with the same budget.
+**The AI models rarely looked where a shortcut would hide.** Some of the worlds switch to full detail when they sense a strong test wave, so only faint waves can expose them. With 16 test waves each, Claude Haiku 5.5 caught 16 of 40 such runs and Claude Sonnet 5.6 caught 24. A script that sent very faint waves and averaged repeats caught all 40 with the same budget.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/who_caught_it_dark.png">
