@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+type: software
+title: "Can a simulated world hide its shortcuts? Toy universes with observers inside them"
+authors:
+  - family-names: Christopher
+    given-names: Doug
+version: "1.0"
+date-released: 2026-12-23
+license: MIT
+repository-code: "https://github.com/Doug826/sandbox-detect"
+keywords:
+  - AI evaluation
+  - simulation
+  - numerical dispersion
+  - language model agents
