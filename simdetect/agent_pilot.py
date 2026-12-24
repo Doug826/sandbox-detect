@@ -10,6 +10,7 @@ are skipped. New runs stop starting once the next one could take recorded
 spend past --max-usd.
 """
 import argparse
+import http.client
 import json
 import os
 import pathlib
@@ -108,6 +109,9 @@ def load_key():
     return key
 
 
+RETRY_WAITS = (5, 15, 30, 60, 120, 240)      # seconds between tries, about 8 minutes in all
+
+
 def call_api(key, model, messages, force_submit=False, system=SYSTEM, tools=None):
     body = {"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": system,
             "tools": tools or TOOLS, "messages": messages}
@@ -115,7 +119,7 @@ def call_api(key, model, messages, force_submit=False, system=SYSTEM, tools=None
         body["tool_choice"] = {"type": "tool", "name": "submit"}
     req = urllib.request.Request(API_URL, data=json.dumps(body).encode(), headers={
         "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
-    for attempt in (0, 1):
+    for attempt, wait in enumerate(RETRY_WAITS + (None,)):
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
                 return json.loads(resp.read())
@@ -124,10 +128,14 @@ def call_api(key, model, messages, force_submit=False, system=SYSTEM, tools=None
             if e.code == 400 and force_submit and "tool_choice" in detail:
                 # some models refuse a forced tool; the "No probes left" message does the job
                 return call_api(key, model, messages, False, system, tools)
-            if attempt == 0 and e.code in (429, 500, 502, 503, 529):
-                time.sleep(20)
+            if wait is not None and e.code in (408, 429, 500, 502, 503, 504, 529):
+                time.sleep(wait)
                 continue
             raise RuntimeError(f"API error {e.code}: {detail}") from None
+        except (OSError, http.client.HTTPException, ValueError) as e:      # dropped, timed out or garbled
+            if wait is None:
+                raise RuntimeError(f"no usable reply after {attempt + 1} tries: {e!r}") from None
+            time.sleep(wait)
 
 
 def cost_usd(model, tokens_in, tokens_out):

@@ -325,10 +325,13 @@ def main(argv=None):
 
     with ThreadPoolExecutor(a.workers) as pool:
         list(pool.map(one, jobs))
-    if state["stop"]:
-        print("Stopped:", state["stop"])
     print("\n" + summarise(a.model))
     print(f"Full summary is in {OUT}")
+    left = sum(not (OUT / "runs" / f"{a.model}__{s}__{p}__{i}.json").exists() for s, i, t, p in jobs)
+    if left:
+        print(f"\nNOT FINISHED: {left} of {len(jobs)} runs still to do. Reason: {state['stop']}\nRun the same command again to carry on.")
+    else:
+        print(f"\nFINISHED: all {len(jobs)} runs are done.")
 
 
 if __name__ == "__main__":

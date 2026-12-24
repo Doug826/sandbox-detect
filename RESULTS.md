@@ -425,7 +425,7 @@ and change these numbers; not tested.
 - `simdetect/experiments.py` - all sweeps
 - `simdetect/memory.py` - the limit on any simulator, and the compressing one
 - `simdetect/agent_nudge.py` - follow-up AI experiment, designed but not yet run
-- `tests/` - 37 checks
+- `tests/` - 38 checks
 
 ## Known limits
 

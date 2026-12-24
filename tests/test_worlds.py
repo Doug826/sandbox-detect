@@ -398,6 +398,7 @@ def test_nudge_experiment_end_to_end_with_a_fake_model(tmp_path, monkeypatch, ca
     monkeypatch.setattr(ap, "call_api", fake)
     an.main(["--limit", "8"])
     out = capsys.readouterr().out
+    assert "FINISHED: all 32 runs are done" in out and "NOT FINISHED" not in out
     assert len(list((tmp_path / "runs").glob("*.json"))) == 32 and names == {"weigh", "probe"}
     assert "gap against check" in out and "missed 0 that check caught" in out
 
@@ -428,3 +429,24 @@ def test_memory_pieces():
     assert m[0] > 0.95 and m[1] > 0.95 and m[2] == 0
     # small errors: the bound follows the fourth-cumulant formula 0.03 f^4 per number
     assert abs(mm.noise_control_kl(0.1, 1000) / (1000 * 0.03 * 1e-4) - 1) < 0.1
+
+
+def test_api_call_survives_dropped_connections_but_not_a_bad_key(monkeypatch):
+    import io, urllib.error
+    import pytest
+    from simdetect import agent_pilot as ap
+    waits, replies = [], [TimeoutError("timed out"), urllib.error.URLError("reset"),
+                          urllib.error.HTTPError("u", 529, "busy", {}, io.BytesIO(b"overloaded")), io.BytesIO(b'{"ok": 1}')]
+
+    def fake_open(req, timeout):
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(ap.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(ap.time, "sleep", waits.append)
+    assert ap.call_api("k", "claude-haiku-5-5", []) == {"ok": 1} and waits == [5, 15, 30]
+    replies.append(urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b"bad key")))
+    with pytest.raises(RuntimeError, match="401"):
+        ap.call_api("k", "claude-haiku-5-5", [])

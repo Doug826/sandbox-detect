@@ -55,7 +55,7 @@ The AI runs cost money and need an Anthropic API key in `ANTHROPIC_API_KEY` or a
 - `simdetect/`: the worlds, the observers, the formula and the AI test harness
 - `csrc/`: the simulation code in C
 - `results/`: tables and plots, including every test wave the models sent and every verdict they gave
-- `tests/`: 37 checks
+- `tests/`: 38 checks
 - `scripts/make_figures.py`: redraws the figures on this page
 
 ## How this was made
