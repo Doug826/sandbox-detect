@@ -1,21 +1,23 @@
-kind,setting,bits_kept,caught_by_our_tests,most_any_test_could_gain
-honest world,,147584,0.006,
-grid shortcut,"1 point in 2, order 2",73856,1.0,
-grid shortcut,"1 point in 2, order 8",73856,1.0,
-grid shortcut,"1 point in 4, order 8",36992,1.0,
-grid shortcut,"1 point in 8, order 8",18560,1.0,
-"full grid, short numbers",4 digits,9224,1.0,
-"full grid, short numbers",6 digits,13836,1.0,
-"full grid, short numbers",8 digits,18448,1.0,
-"full grid, short numbers",10 digits,23060,0.977,
-"full grid, short numbers",12 digits,27672,0.27,
-"compressed, honest detectors",error share 4,1368.7641893054624,1.0,
-"compressed, honest detectors",error share 1,1733.77445947081,1.0,
-"compressed, honest detectors",error share 0.5,1914.5495048851865,0.612,
-"compressed, honest detectors",error share 0.25,2103.524107352947,0.134,
-"compressed, honest detectors",error share 0.1,2351.7543441261287,0.024,
-"compressed, noise passed off",error share 0.999,1732.3950217603424,0.008,1.0
-"compressed, noise passed off",error share 0.5,1918.3322828694822,0.012,1.0
-"compressed, noise passed off",error share 0.25,2102.873941991601,0.014,0.39152754433726245
-"compressed, noise passed off",error share 0.15,2240.2628898986673,0.014,0.13664826162546576
-"compressed, noise passed off",error share 0.1,2350.2280107919205,0.008,0.060078929479386256
+kind,setting,mean_bits_kept,caught_by_simple_tests,caught_by_score_test,second_detector_sd,most_any_test_on_two_detectors_could_gain
+honest world,as programmed,147584,0.018,0.044,-0.05961700208635305,0.0
+grid shortcut,"1 point in 2, order 2",73856,1.0,1.0,,
+grid shortcut,"1 point in 2, order 8",73856,1.0,1.0,,
+grid shortcut,"1 point in 4, order 8",36992,1.0,1.0,,
+grid shortcut,"1 point in 8, order 8",18560,1.0,1.0,,
+"full grid, short numbers",4 digits,9224,1.0,1.0,,
+"full grid, short numbers",6 digits,13836,1.0,1.0,,
+"full grid, short numbers",8 digits,18448,1.0,0.996,,
+"full grid, short numbers",10 digits,23060,0.972,0.12,,
+"full grid, short numbers",12 digits,27672,0.306,0.062,,
+"full grid, short numbers",14 digits,32284,0.004,0.076,,
+"full grid, short numbers",16 digits,36896,0.01,0.066,,
+"compressed, honest detectors",error share 1000,240.19428650641285,1.0,1.0,7731.681645015786,1.0
+"compressed, honest detectors",error share 100,592.977644340752,1.0,1.0,773.3092879890571,1.0
+"compressed, honest detectors",error share 16,1017.1518962896234,1.0,1.0,123.83418836095728,1.0
+"compressed, honest detectors",error share 1,1733.8831942814338,1.0,0.896,7.717421831893815,1.0
+"compressed, honest detectors",error share 0.1,2351.278165246079,0.018,0.12,0.726755744665627,1.0
+"compressed, honest detectors",error share 0.03,2678.6194581026202,0.006,0.066,0.18922656152031508,0.2095261950296973
+"compressed, honest detectors",error share 0.01,2986.8972369486073,0.006,0.076,0.03195611812520444,0.06733395295536004
+"compressed, noise passed off",error share 0.999,1734.3081167268292,0.012,0.052,7.772742744319227,1.0
+"compressed, noise passed off",error share 0.25,2103.80606503337,0.014,0.06,7.853343055787112,0.39152754433726245
+"compressed, noise passed off",error share 0.1,2352.1961315688973,0.008,0.06,7.794091277822105,0.060078929479386256

@@ -398,17 +398,20 @@ def test_nudge_experiment_end_to_end_with_a_fake_model(tmp_path, monkeypatch, ca
     monkeypatch.setattr(ap, "call_api", fake)
     an.main(["--limit", "8"])
     out = capsys.readouterr().out
-    assert len(list((tmp_path / "runs").glob("*.json"))) == 24 and names == {"weigh", "probe"}
-    assert "gap_how against plain" in out and "missed 0 that plain caught" in out
+    assert len(list((tmp_path / "runs").glob("*.json"))) == 32 and names == {"weigh", "probe"}
+    assert "gap against check" in out and "missed 0 that check caught" in out
 
 
 def test_nudge_plan_is_paired_and_triggers_are_spread():
     from simdetect import agent_nudge as an
     trig = [t for _, _, t in an.plan() if t]
-    assert len(an.plan()) == 80 and len(trig) == 60 and min(trig) >= 0.003 and max(trig) <= 0.03
+    assert len(an.plan()) == 120 and len(trig) == 80 and min(trig) >= 0.003 and max(trig) <= 0.03
     for setting in an.WORLDS:
         t = an.prompts(setting)
-        assert t["gap"].startswith(t["plain"]) and t["gap_how"].startswith(t["gap"])
+        assert t["gap"].startswith(t["plain"]) and t["told"].startswith(t["gap"]) and t["check"].startswith(t["plain"])
+        assert abs(len(t["check"]) - len(t["gap"])) < 30
+    by = {s: {i: t for q, i, t in an.plan() if q == s} for s in an.WORLDS}
+    assert by["wave"] == by["scales"]
 
 
 def test_memory_pieces():

@@ -53,7 +53,8 @@ region keeping one point in c, of length L, with patched edges and a scheme of o
 2. *Edges.* The two joins send back an echo of energy e k^4 (c^2 - 1)^2 of the probe's, with
    e = 1/128 for order 2 (derivable by hand) and 0.016 to 0.018 for orders 4 to 16. For orders
    above 2 they also shift the crossing wave's phase by s k^3 (c^2 - 1), with s from 0.06 (c = 2)
-   to 0.25 (c = 8). A better interior does not lower these. Only better joins can.
+   to 0.25 (c = 8). A better interior does not lower these. Only better joins can,
+   or not using a coarse grid at all (E14).
 3. *Sampling.* The region cannot carry waves shorter than 2c cells, and a finite-order scheme
    stops somewhat before that. Those waves are reflected whole.
 
@@ -112,6 +113,68 @@ the grid's diagonal), and the whole path is coarse. It does not touch a simulato
 slowly varying envelope, moves its grid with the light, keeps several unknowns per cell, computes
 arrival times analytically, or fills in a photon's history only when it is detected. Tighter
 limits of the sampling kind exist from cosmic rays (Beane et al., about 2e-27 m).
+
+**A limit on every simulator (E14, `memory_limit.csv`, `memory_cheats.csv`,
+`memory_scaling.csv`, `simdetect/memory.py`).** E1 to E13 test simulators I designed. This asks
+how little any simulator could keep about a wave while it is out of sight.
+
+Setting: a random wave with 296 free numbers and rms height 0.3 crosses the 1D stretch. At one
+moment all of it is inside. The simulator has B bits about it and may be anything, except that it
+may not look the wave up in the emitter, the observer's notes, earlier readings or the field
+outside the stretch.
+
+- *Too little.* Score each record by how much better "this wave crossed an honest world" explains
+  it than "some random wave did". Any store with 2^B states passes a cut-off g with probability at
+  most 2^(B - g). So a simulator that never keeps more than 1,000 bits is caught with a margin of
+  at least 0.90 (catch rate minus false-alarm rate). The guarantee falls to 0.28 at 1,050 bits and
+  zero by 1,100. The honest record carries 1,045 bits about the wave on average.
+- *Enough.* An explicit simulator rounds the stretch's Fourier modes, leaves the detectors honest,
+  and keeps the error too small to notice. At 2,876 bits on average, no test on the two
+  detectors' readings from the crossing can catch it more than 10 points above that test's
+  false-alarm rate, for any wave.
+  The bit count is an average for waves of this kind. Louder waves need more.
+- *Demanding observers cost it little.* Ten times as many readings of each wave raises the bill to
+  3,530 bits, a hundred times to 4,218, and a million separate waves to 4,956.
+- *Quieter waves need less.* The two limits are 575 and 2,275 bits at rms 0.1, and 185 and 1,631
+  at rms 0.03.
+
+| Simulator | Bits kept (average) | Caught by four simple tests |
+| --- | --- | --- |
+| Honest, as programmed (64-bit numbers) | 147,584 | 1.8% (false alarms) |
+| Skips points, 1 in 2 to 1 in 8 | 73,856 to 18,560 | 100% |
+| Every point, 8 digits | 18,448 | 100% |
+| Every point, 12 digits | 27,672 | 31% |
+| Every point, 16 digits | 36,896 | 1.0% |
+| Compressed | 1,017 | 100% |
+| Compressed | 1,734 | 100% |
+| Compressed | 2,351 | 1.8% |
+| Compressed | 2,987 | 0.6%, and at most 7 points for any test |
+
+A low figure in the last column only means those four tests missed it, except where a bound is
+given. The comparison with 147,584 depends on using 64-bit numbers, which the honest world does
+not need. 16 digits is a fairer honest figure.
+
+What it changes. Skipped-point simulators fail because they compute the crossing wrongly. They
+keep far more than 1,000 bits. The finding that edges and short waves give a cheat away (E11)
+is therefore about simulators that skip points, not about cheating in general. A compressing
+simulator has no edges to detect.
+
+One trap for the cheat. A version that also fakes the detector noise, and passes its rounding
+error off as that noise, hides at the two detectors with fewer bits (2,352 for at most 6 points). A
+second detector 400 cells further on sees the same "noise" again and exposes it, at 7.8 standard
+deviations on average.
+
+Limits. The dither is assumed random, fresh for each wave, unknown to the observer and is not
+counted. The lower limit caps the most ever kept, while the compressor's figure is an average.
+The compressor is not the best possible. The strong functional representation lemma of Li and El
+Gamal (arXiv:1701.02827) implies that roughly 1,060 bits on average would do for these waves at
+these two detectors, with unlimited computing, if the simulator also makes the noise. I have
+not built that. The method only covers a wave that is wholly out of sight at one moment.
+
+Not new: bounding a device's memory from its inputs and outputs (Gallego et al.,
+arXiv:1010.5064), the duality between coding over a channel and simulating it (Bennett et al.,
+quant-ph/0106052), and dithered rounding. I have not found them applied to a world that hides
+unseen shortcuts from observers inside it, after a short search.
 
 ## Agent experiment
 
@@ -360,7 +423,9 @@ and change these numbers; not tested.
 - `simdetect/observers.py` - 2D observer tests and the numerical-analysis predictions
 - `simdetect/realdata.py` - the photon-timing translation
 - `simdetect/experiments.py` - all sweeps
-- `tests/` - 34 checks
+- `simdetect/memory.py` - the limit on any simulator, and the compressing one
+- `simdetect/agent_nudge.py` - follow-up AI experiment, designed but not yet run
+- `tests/` - 37 checks
 
 ## Known limits
 
@@ -375,8 +440,7 @@ and change these numbers; not tested.
   cost of the simulator's own monitoring (about 1,553 comparisons per step against 864 point
   updates saved here; a cheaper monitor could check only the stretch's edges).
 - Shortcuts tested: linear interpolation, second-order and fourth-order-matched coarse
-  stencils, linear and patched edges. Untested: a gradual change of detail at the edges, a
-  spectral coarse scheme, or a simulator that picks its coarsening from the probes it sees.
+  stencils, linear and patched edges. Untested: a gradual change of detail at the edges, or a simulator that picks its coarsening from the probes it sees.
   The observer's shortest probe is 31 cells; shorter probes would catch every simulator
   earlier.
 - The 2D low-detail region is a slab, so it has no corners; the faces' oblique-incidence

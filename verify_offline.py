@@ -50,5 +50,11 @@ for name, n in (("general_law.csv", 113), ("general_law_new_settings.csv", 75)):
     ok &= cross == echo == len(use) == n
     print(f"{name:30s} crossing wave {cross}/{len(use)}, echo {echo}/{len(use)}")
 
+lim = {float(x["bits_kept"]): float(x["guaranteed_margin"]) for x in rows("memory_limit.csv")}
+scale = {(x["wave_rms"], x["readings_multiplier"], x["waves_sent"]): float(x["hidden_at_mean_bits"]) for x in rows("memory_scaling.csv")}
+hidden = scale["0.3", "1", "1"]
+ok &= lim[1000.0] >= 0.9 and 2800 < hidden < 2950
+print(f"\nMemory limit: any world keeping 1,000 bits is caught with margin {lim[1000.0]:.2f}; compression hides at {hidden:,.0f} bits")
+
 print("\nAll headline numbers agree with the README." if ok else "\nSomething differs from the README.")
 raise SystemExit(0 if ok else 1)

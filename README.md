@@ -17,7 +17,14 @@ Each filled dot is a run that caught the shortcut. The scripts were written by s
 
 **One formula predicts how much a skipped region gives away.** It adds the error a wave picks up while crossing the region to the echo sent back by the region's edges. It has nothing fitted to the simulations, and it matched them within 25% in all 113 original test cases and in 75 more with settings chosen afterwards.
 
-**A better simulator doesn't escape for long.** A more accurate shortcut removes most of the crossing error, but the edges still give it away, and short or steeply angled waves expose it.
+**There's a limit on how much any cheat can throw away.** Skipping points gets caught, but a cleverer cheat could compress the hidden wave instead. So how little can a world remember and still get away with it? In my test setup, a world that never keeps more than about 1,000 bits about the wave can be caught almost every time, however it works: the catch rate beats the false-alarm rate by at least 90 percentage points. A compression scheme built for this project gets by on about 2,900 bits on average. No test on the same two detectors, however good, can beat its false-alarm rate by more than 10 points. The honest world, as programmed, keeps 147,584.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/memory_limit_dark.png">
+  <img alt="Bits kept about the hidden wave against how often the cheat is caught. Below 1,000 bits any cheat is caught. Skipping points is caught at 18,560 to 73,856 bits. Compression goes unnoticed from about 2,400 bits and is proven hidden from about 2,900." src="figures/memory_limit_light.png">
+</picture>
+
+Roughly, a world has to remember about as much as its inhabitants could read back. The cheat isn't allowed to look the wave up anywhere else, such as in the observer's own notes. The maths comes from information theory, and what's new here is applying it to this question. The skipped-point worlds are caught because they work the crossing out wrongly, not because they store too little.
 
 **Real light from a gamma-ray burst sets a limit too.** If space were a simple fixed grid that nobody was watching, published timing of high-energy photons would need its points to be closer than about 1e-27 metres. That rests on several assumptions, listed in [RESULTS.md](RESULTS.md).
 
@@ -35,7 +42,7 @@ It recomputes the numbers above from the saved results and says whether they agr
     python -m pytest -q
     python -m simdetect.experiments
 
-This needs gcc, because the simulations run in C, so on Windows use WSL. The tests take about two minutes and the full set of experiments about an hour on two cores.
+This needs gcc, because the simulations run in C, so on Windows use WSL. The tests take about three minutes and the full set of experiments about an hour and a half on two cores.
 
 The AI runs cost money and need an Anthropic API key in `ANTHROPIC_API_KEY` or a git-ignored `.env` file. The first command below shows the plan and the likely cost without spending anything:
 
@@ -48,7 +55,7 @@ The AI runs cost money and need an Anthropic API key in `ANTHROPIC_API_KEY` or a
 - `simdetect/`: the worlds, the observers, the formula and the AI test harness
 - `csrc/`: the simulation code in C
 - `results/`: tables and plots, including every test wave the models sent and every verdict they gave
-- `tests/`: 34 checks
+- `tests/`: 37 checks
 - `scripts/make_figures.py`: redraws the figures on this page
 
 ## How this was made
@@ -57,7 +64,7 @@ I directed Claude, Anthropic's AI model, throughout the project. I chose the que
 
 ## Earlier work this builds on
 
-The effects of grids on waves are standard numerical analysis, for example Trefethen (SIAM Review, 1982). Beane, Davoudi and Savage ([arXiv:1210.1847](https://arxiv.org/abs/1210.1847)) proposed looking for a simulation's grid from inside. Campbell and colleagues ([arXiv:1703.00058](https://arxiv.org/abs/1703.00058)) discussed simulations that only compute what is observed. Mlodinow and Brun ([arXiv:2506.20136](https://arxiv.org/abs/2506.20136)) set a grid limit from the same gamma-ray burst. The photon data are from LHAASO ([arXiv:2402.06009](https://arxiv.org/abs/2402.06009)).
+The effects of grids on waves are standard numerical analysis, for example Trefethen (SIAM Review, 1982). Beane, Davoudi and Savage ([arXiv:1210.1847](https://arxiv.org/abs/1210.1847)) proposed looking for a simulation's grid from inside. Campbell and colleagues ([arXiv:1703.00058](https://arxiv.org/abs/1703.00058)) discussed simulations that only compute what is observed. Mlodinow and Brun ([arXiv:2506.20136](https://arxiv.org/abs/2506.20136)) set a grid limit from the same gamma-ray burst. The memory limit uses the link between coding and simulating a channel (Bennett and colleagues, [quant-ph/0106052](https://arxiv.org/abs/quant-ph/0106052)) and is close to tests that bound a device's memory from its behaviour (Gallego and colleagues, [arXiv:1010.5064](https://arxiv.org/abs/1010.5064)). The photon data are from LHAASO ([arXiv:2402.06009](https://arxiv.org/abs/2402.06009)).
 
 ## Licence
 

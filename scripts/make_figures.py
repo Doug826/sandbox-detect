@@ -98,10 +98,44 @@ def waves(theme, data):
     plt.close(fig)
 
 
+def memory(theme):
+    """Bits each simulator keeps about the unseen wave, against how often it is caught."""
+    t = THEMES[theme]
+    rows = list(csv.DictReader(open(ROOT / "results" / "memory_cheats.csv")))
+    lim = [(float(r["bits_kept"]), float(r["guaranteed_margin"])) for r in csv.DictReader(open(ROOT / "results" / "memory_limit.csv"))]
+    floor = max(b for b, m in lim if m >= 0.9)
+    safe = next(float(r["hidden_at_mean_bits"]) for r in csv.DictReader(open(ROOT / "results" / "memory_scaling.csv"))
+                if (r["wave_rms"], r["readings_multiplier"], r["waves_sent"]) == ("0.3", "1", "1"))
+    fig, ax = plt.subplots(figsize=(10.5, 4.9), facecolor=t["bg"])
+    ax.set_facecolor(t["bg"])
+    ax.axvspan(150, floor, color=t["wave"], alpha=0.16, lw=0)
+    ax.axvspan(safe, 5e5, color=t["hit"], alpha=0.13, lw=0)
+    for kind, mark, col, name in (("grid shortcut", "s", t["wave"], "skips points"), ("full grid, short numbers", "^", t["dim"], "every point, fewer digits"),
+                                  ("compressed, honest detectors", "o", t["hit"], "compressed"), ("honest world", "D", t["fg"], "honest world")):
+        pts = [(float(r["mean_bits_kept"]), 100 * float(r["caught_by_simple_tests"])) for r in rows if r["kind"] == kind]
+        ax.scatter(*zip(*pts), marker=mark, s=95, color=col, edgecolor=t["bg"], linewidth=1.5, zorder=3, clip_on=False, label=name)
+    ax.set_xscale("log"); ax.set_xlim(150, 5e5); ax.set_ylim(-4, 128)
+    ax.text(165, 121, "Too little to hide,\nhowever clever the cheat", color=t["fg"], va="top", fontsize=12.5)
+    ax.text(safe * 1.1, 121, "Enough to hide from any test on\nthese detectors, if done cleverly", color=t["fg"], va="top", fontsize=12.5)
+    ax.set_yticks([0, 50, 100], ["0%", "50%", "100%"])
+    ax.set_xticks([1e3, 1e4, 1e5], ["1,000", "10,000", "100,000"]); ax.minorticks_off()
+    ax.set_xlabel("bits kept about the wave while it is out of sight", color=t["dim"], fontsize=12.5)
+    ax.set_ylabel("caught by four simple tests", color=t["dim"], fontsize=12.5)
+    ax.tick_params(colors=t["dim"], length=0)
+    for sp in ("top", "right", "left"):
+        ax.spines[sp].set_visible(False)
+    ax.spines["bottom"].set_color(t["line"])
+    ax.legend(frameon=False, labelcolor=t["fg"], fontsize=11.5, loc="center right", bbox_to_anchor=(1.0, 0.47), handletextpad=0.3)
+    fig.tight_layout(pad=0.8)
+    fig.savefig(ROOT / "figures" / f"memory_limit_{theme}.png", dpi=170, facecolor=t["bg"])
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     (ROOT / "figures").mkdir(exist_ok=True)
     data = traces()
     for th in THEMES:
         dots(th)
+        memory(th)
         waves(th, data)
     print(catches())

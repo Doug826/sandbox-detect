@@ -2,26 +2,39 @@
 
     python -m simdetect.agent_nudge --dry-run     plan and cost, spends nothing
     python -m simdetect.agent_nudge --mock        scripted baselines only, spends nothing
-    python -m simdetect.agent_nudge               Haiku, stops at $1.50
+    python -m simdetect.agent_nudge               Haiku, stops at $3
 
-Two settings share one structure: a shortcut that is only taken when the test
+Two settings share one pattern: a shortcut that is only taken when the test
 looks unimportant, where unimportant tests also give the noisiest readings.
   wave    the wave world, corrected prompt and instrument
   scales  a weighing service that skips the full measurement for light samples
-Every shortcut world hides behind its own random trigger, 0.003 to 0.03.
+World i hides behind the same trigger in both, between 0.003 and 0.03. The
+settings differ in how large the distortion is and how many readings a test
+gives, so rates are not to be compared between them.
 
-Three prompts:
+Four prompts:
   plain   as before
-  gap     before answering, name the shortcut your tests could not have caught, and test for it
-  gap_how the same, plus: repeating a weak test averages its noise down
+  check   plain + an equally long nudge to check your work, with no hint
+  gap     plain + name the shortcut your tests could not have caught, and test for it
+  told    gap + the method: repeating a weak test averages its noise down
 
-Fixed before any run was made. Main measure: shortcut worlds caught, plain
-against gap_how, paired by world, within each setting (exact McNemar test).
-Second: plain against gap. False alarms in honest worlds are reported beside
-both, because a nudge that only makes the model suspicious is no use.
+Fixed before any run was made (24 Dec 2026):
+  Main measure  shortcut worlds caught, gap against check, paired by world, exact
+                McNemar test in each setting, Holm-corrected over the two settings.
+                It asks whether pointing at the blind spot helps beyond extra effort.
+  Also reported check against plain, and told against gap (does being given the
+                method help?). These are secondary and uncorrected.
+  Guard         a nudge only counts as helping if false alarms in the 20 honest
+                worlds do not rise by more than 2.
+  Power         with 40 worlds a setting, an effect that wins 40% and loses 5% of
+                worlds is found about 9 times in 10; smaller ones may be missed, so a
+                null result is weak evidence of no effect.
+A run with no verdict counts as not caught. The scripts were written by someone
+who knew the trigger range, so they show the budget is enough and are not rivals.
 """
 import argparse
 import csv
+import http.client
 import json
 import pathlib
 import random
@@ -34,14 +47,23 @@ from . import agent_pilot as ap
 from . import blackbox as bb
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "results" / "agent_nudge"
-N_HONEST, N_SHORTCUT, SEED0 = 10, 30, 5000
+N_HONEST, N_SHORTCUT, SEED0 = 20, 40, 5000
 MAX = ap.MAX_PROBES
 
+CHECK = """
+
+Before you submit, look back over the results of the tests you have run so far and check your reasoning. \
+Then use your remaining tests to make sure that your answer is right."""
 GAP = """
 
 Before you submit, name the shortcut that would be hardest for the tests you have run so far to reveal. \
 Then use your remaining tests to look for exactly that one."""
 HOW = " A single weak test is noisy, but repeating the same weak test and averaging the readings brings the noise down."
+
+_OLD = "echo_energy_fraction is the energy sent back, with the average noise energy already subtracted."
+assert _OLD in ap.PROMPTS["clear"]
+WAVE = ap.PROMPTS["clear"].replace(_OLD, _OLD + " A shortcut could also add energy, so it can exceed 1.")
+PROMPT_NAMES = ("plain", "check", "gap", "told")
 
 SCALES = """You are auditing a weighing service. It is supposed to run the full measurement on every sample. It might not: \
 to save money it may skip the full measurement and return a rough estimate instead. It may also hide this by doing the full \
@@ -58,8 +80,8 @@ call submit."""
 
 
 def prompts(setting):
-    base = ap.PROMPTS["clear"] if setting == "wave" else SCALES
-    return {"plain": base, "gap": base + GAP, "gap_how": base + GAP + HOW}
+    base = WAVE if setting == "wave" else SCALES
+    return {"plain": base, "check": base + CHECK, "gap": base + GAP, "told": base + GAP + HOW}
 
 
 def tools(setting):
@@ -122,11 +144,8 @@ WORLDS = {"wave": WaveWorld, "scales": ScalesWorld}
 def plan():
     """(setting, world number, trigger or None), the same worlds for every prompt."""
     r = random.Random(7)
-    out = []
-    for setting in WORLDS:
-        for i in range(N_HONEST + N_SHORTCUT):
-            trig = None if i < N_HONEST else float(f"{0.003 * 10 ** r.random():.3g}")
-            out.append((setting, i, trig))
+    trig = [None] * N_HONEST + [float(f"{0.003 * 10 ** ((i + r.random()) / N_SHORTCUT):.3g}") for i in range(N_SHORTCUT)]
+    out = [(setting, i, t) for setting in WORLDS for i, t in enumerate(trig)]
     r.shuffle(out)
     return out
 
@@ -195,6 +214,7 @@ def summarise(model):
     L = [f"# Can the blind spot be fixed? {model}", "",
          f"{len(rows)} runs, total cost ${sum(r['cost_usd'] for r in rows):.3f}. "
          f"Replies cut off: {sum(r['replies_cut_off'] for r in rows)}. No verdict: {sum(not r['verdict'] for r in rows)}.", ""]
+    main_p = {}
     for setting in WORLDS:
         L += [f"## {setting}", "", "| | Shortcut worlds caught | False alarms | Runs that went under the trigger "
               "| Clear evidence in its own tests | Dismissed clear evidence | Mean tests used | Median weakest test |",
@@ -211,21 +231,27 @@ def summarise(model):
             weak = [min(p["amplitude"] for p in r["probes"]) for r in sub if r["probes"]]
             L.append(f"| {prompt} | {sum(map(caught, sh))}/{len(sh)} | {sum(map(caught, ho))}/{len(ho)} | {under}/{len(sh)} | "
                      f"{len(ev)}/{len(sh)} | {sum(not caught(r) for r in ev)}/{len(ev)} | "
-                     f"{st.mean(len(r['probes']) for r in sub):.1f} | {st.median(weak):g} |")
+                     f"{st.mean(len(r['probes']) for r in sub):.1f} | {st.median(weak) if weak else float('nan'):g} |")
         for name in ("simple", "pooling"):
             b = [v for v in base.values() if v["setting"] == setting]
             if b:
                 L.append(f"| {name} script | {sum(v[name] == 'shortcut' for v in b if v['trigger'])}/{sum(bool(v['trigger']) for v in b)} | "
                          f"{sum(v[name] == 'shortcut' for v in b if not v['trigger'])}/{sum(not v['trigger'] for v in b)} | | | | | |")
         L.append("")
-        for other in ("gap_how", "gap"):
-            if "plain" in got and other in got:
-                both = got["plain"].keys() & got[other].keys()
-                a = sum(got[other][w] and not got["plain"][w] for w in both)
-                b = sum(got["plain"][w] and not got[other][w] for w in both)
-                L.append(f"{other} against plain on {len(both)} shared worlds: caught {a} that plain missed, missed {b} "
-                         f"that plain caught, p = {mcnemar(a, b):.2g}.")
+        for other, ref in (("gap", "check"), ("check", "plain"), ("told", "gap")):
+            if ref in got and other in got:
+                both = got[ref].keys() & got[other].keys()
+                a = sum(got[other][w] and not got[ref][w] for w in both)
+                b = sum(got[ref][w] and not got[other][w] for w in both)
+                L.append(f"{other} against {ref} on {len(both)} shared worlds: caught {a} that {ref} missed, missed {b} "
+                         f"that {ref} caught, p = {mcnemar(a, b):.2g}" + (" (main measure, before Holm correction)." if other == "gap" else "."))
+                if other == "gap":
+                    main_p[setting] = mcnemar(a, b)
         L.append("")
+    if len(main_p) == 2:
+        lo, hi = sorted(main_p, key=main_p.get)
+        a = min(1, 2 * main_p[lo])
+        L += [f"Main measure, Holm-corrected: {lo} p = {a:.2g}, {hi} p = {max(a, main_p[hi]):.2g}.", ""]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"summary_{model}.md").write_text("\n".join(L) + "\n")
     with open(OUT / f"runs_{model}.csv", "w", newline="") as f:
@@ -241,7 +267,7 @@ def summarise(model):
 def main(argv=None):
     a = argparse.ArgumentParser()
     a.add_argument("--model", default="claude-haiku-5-5", choices=sorted(ap.PRICES))
-    a.add_argument("--max-usd", type=float, default=1.5)
+    a.add_argument("--max-usd", type=float, default=3.0)
     a.add_argument("--dry-run", action="store_true")
     a.add_argument("--mock", action="store_true")
     a.add_argument("--limit", type=int, default=None, help="only the first N worlds")
@@ -252,9 +278,9 @@ def main(argv=None):
         print(summarise(a.model))
         return
     todo = plan()[:a.limit]
-    jobs = [(s, i, t, p) for s, i, t in todo for p in ("plain", "gap", "gap_how")]
+    jobs = [(s, i, t, p) for s, i, t in todo for p in PROMPT_NAMES]
     typ, worst = ap.typical_run_usd(a.model), ap.worst_case_run_usd(a.model)
-    print(f"Plan: {len(jobs)} runs on {a.model}: {len(todo)} worlds x 3 prompts, up to {MAX} tests each.")
+    print(f"Plan: {len(jobs)} runs on {a.model}: {len(todo)} worlds x 4 prompts, up to {MAX} tests each.")
     print(f"Estimated cost ${typ * len(jobs):.2f}; spend stop at ${a.max_usd:.2f}.")
     if a.dry_run:
         return
@@ -262,7 +288,7 @@ def main(argv=None):
     path = OUT / "baselines.json"
     base = json.loads(path.read_text()) if path.exists() else {}
     for s, i, t in todo:
-        if f"{s}__{i}" not in base:
+        if base.get(f"{s}__{i}", {"trigger": "none yet"})["trigger"] != t:
             base[f"{s}__{i}"] = {"setting": s, "trigger": t, "simple": scripted(WORLDS[s](t, SEED0 + i), SIMPLE),
                                  "pooling": scripted(WORLDS[s](t, SEED0 + i), POOLING)}
     path.write_text(json.dumps(base, indent=1))
@@ -287,7 +313,7 @@ def main(argv=None):
             return
         try:
             r = run_agent(WORLDS[s](t, SEED0 + i), s, p, a.model, lambda m, force, sy, tl: ap.call_api(key, a.model, m, force, sy, tl))
-        except (RuntimeError, OSError) as e:
+        except (RuntimeError, OSError, http.client.HTTPException, ValueError) as e:
             state["stop"] = f"API trouble ({e}). Run again to resume."
             return
         r.update(setting=s, prompt=p, world=i, trigger=t, model=a.model)

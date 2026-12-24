@@ -2,26 +2,34 @@
 
 Setting. The 1D ring of worlds.py. The observer sends a random waveform
 rightwards. At one instant T0 the whole wave is inside the unwatched stretch.
-Whatever comes out later can depend on the wave only through what the simulator
-has stored at T0. Call that B bits. The simulator may otherwise be anything:
-nonlinear, adaptive, with unlimited computing power and private randomness.
+Suppose what the detectors record later depends on the wave only through what
+the simulator has stored, never more than B bits. The simulator may otherwise
+be anything: nonlinear, adaptive, with unlimited computing power and any
+randomness. It may NOT look the wave up elsewhere: not in the emitter, the
+observer's notes, readings taken before T0, or the last sliver of the wave
+still outside the stretch (`leak_tv` is the size of that sliver's effect).
 
-Lower limit (`guaranteed_catch`). Let the observer pick one of M waveforms at
-random and guess which from the detector record. A B-bit store has at most 2^B
-states, so whatever the simulator does the guess is right with probability at
-most 2^B / M. In the honest world it is wrong with probability at most eps(M),
-which the dependence-testing bound of Polyanskiy, Poor and Verdu (2010) gives
-for random Gaussian waveforms. So calling "shortcut" on a wrong guess catches
-every B-bit simulator with probability at least 1 - 2^B / M, at a false-alarm
-rate of at most eps(M). The sliver of wave still outside the stretch at T0 is
-assumed to follow honest physics and not be consulted; `leak_tv` allows for it.
-This is the standard duality between coding over a
-channel and simulating it (Bennett et al. 2002).
+Lower limit (`guaranteed_catch`). Score a record y against the wave z that was
+sent by i(z; y), the log-likelihood ratio (base 2) between "honest world, this
+wave" and "honest world, some random wave", and call "shortcut" if i <= gamma.
+For every y the average of 2^i over waves is 1, so a store with 2^B states
+passes with probability at most 2^(B - gamma), whatever its design. An honest
+world fails with probability P(i <= gamma), found by sampling. Known tools:
+the coding/simulation duality behind the reverse Shannon theorem (Bennett et
+al. 2002) and "dimension witnesses", which bound a device's memory from its
+inputs and outputs.
 
-Upper limit (`Rounder`). A simulator that also produces the detector noise can
-round the wave coarsely and pass the rounding error off as that noise.
-`noise_control_kl` bounds how far its output is from the honest world's, for
-any wave sent, so no test at all can do better than the bound.
+Upper limit (`Rounder`). An explicit simulator that compresses the wave.
+  noise_control=False  detectors stay honest and the rounding error is kept too
+                       small to notice: `honest_detector_tv` bounds what any
+                       test could gain, and allows for extra detectors.
+  noise_control=True   the simulator also makes the detector noise and passes
+                       its error off as that noise: `noise_control_kl`. Good for
+                       the two detectors it was built for only. A further
+                       detector sees the same error again (`second_detector`).
+Both bounds hold for any wave. They assume the dither is random, fresh for
+each wave and unknown to the observer, and it is not counted as storage.
+Bit counts are averages over random waves of the stated loudness.
 """
 import numpy as np
 
@@ -78,11 +86,11 @@ def scale_to_rms(B, rms):
     return B * rms / np.sqrt((B[:, LO - 10 - SPAN + 160:LO - 170] ** 2).sum(0).mean())
 
 
-def record(prev, now, t):
+def record(prev, now, t, dets=DETS):
     """Noise-free detector record from a full-field state at time t to T_END."""
     region = w.LazyRegion(LO, L, 1)
-    tr, _ = _sim.simulate(prev, now, region, int((T_END - t) / DT), DT, "fine", detectors=DETS)
-    return np.concatenate([tr[d] for d in DETS], axis=1)
+    tr, _ = _sim.simulate(prev, now, region, int((T_END - t) / DT), DT, "fine", detectors=dets)
+    return np.concatenate([tr[d] for d in dets], axis=1)
 
 
 class Channel:
@@ -102,17 +110,30 @@ class Channel:
         self.bits = float(0.5 * np.log2(1 + self.g**2).sum())             # mutual information
 
     def density(self, draws, rng):
-        """Samples of the information density (bits) for random Gaussian waveforms."""
+        """Samples of i(z; y) in the honest world, for random waves."""
         z, n = rng.standard_normal((2, draws, len(self.g)))
         y = self.g * z + n
         return self.bits + (y**2 / (1 + self.g**2) - n**2).sum(1) * 0.5 / np.log(2)
 
-    def guaranteed_catch(self, B, draws=200000, seed=0):
-        """For each store size B (bits): the best guaranteed (catch rate - false-alarm rate)."""
+    def score(self, z, record_):
+        """i(z; y) for given waves (weights z) and noisy records."""
+        U, s_, Vt = np.linalg.svd(self.H, full_matrices=False)
+        g, y, x = s_ / SIGMA, record_ @ Vt.T / SIGMA, z @ U
+        return self.bits + (y**2 / (1 + g**2) - (y - g * x) ** 2).sum(1) * 0.5 / np.log(2)
+
+    def guaranteed_catch(self, B, draws=400000, seed=0):
+        """Best guaranteed (catch rate - false-alarm rate) against any B-bit store."""
         i = np.sort(self.density(draws, np.random.default_rng(seed)))
-        logm = np.arange(1, self.bits + 60, 0.5)
-        eps = np.array([np.mean(2.0 ** -np.maximum(i - (m - 1), 0)) for m in logm])
-        return np.array([max(0.0, np.max(1 - eps - 2.0 ** np.minimum(b - logm, 0)) - self.leak_tv) for b in np.atleast_1d(B)])
+        gamma = np.arange(0, self.bits + 60, 0.5)
+        honest = 1 - np.searchsorted(i, gamma, side="right") / draws
+        return np.array([max(0.0, np.max(honest - 2.0 ** np.minimum(b - gamma, 0)) - self.leak_tv) for b in np.atleast_1d(B)])
+
+    def cutoff(self, B, draws=400000, seed=0):
+        """The gamma that gives the best guarantee at B bits."""
+        i = np.sort(self.density(draws, np.random.default_rng(seed)))
+        gamma = np.arange(0, self.bits + 60, 0.5)
+        honest = 1 - np.searchsorted(i, gamma, side="right") / draws
+        return float(gamma[np.argmax(honest - 2.0 ** np.minimum(B - gamma, 0))])
 
 
 # ---- simulators that store less -------------------------------------------------
@@ -172,6 +193,7 @@ class Rounder:
             keep = lam > 1e-9
             V = (Q[:, keep].T @ Gs) / np.sqrt(lam[keep])[:, None]
             Rounder._shape = (size * SIGMA / np.sqrt(self.CAP * 1.0001), A, t, V, np.sqrt(1 - share[keep]))
+            Rounder._kappa = share
         self.unit, self.A, self.t, self.V, self.left = Rounder._shape
         self.step = np.sqrt(12 * f)
 
@@ -206,6 +228,41 @@ class Rounder:
         return y + SIGMA * n
 
 
+def second_detector(rounder, prev, now, honest, rng, gap=400):
+    """Compare leftovers at the far detector and one `gap` cells further on, in
+    standard deviations (0 on average in an honest world). `honest` True: no cheat."""
+    dets = (DETS[1], DETS[1] + gap)
+    clean = record(prev, now, T0, dets)
+    y = clean
+    if not honest:
+        x = rounder.rebuild(rounder.store(prev, now, rng))
+        if rounder.noise_control:
+            x = x + np.sqrt(1 - rounder.f) * rounder._noise(x.shape, rng)
+        y = record(*from_modes(x * rounder.unit, prev, now), T0, dets)
+    r = (y - clean) / SIGMA + rng.standard_normal(clean.shape)      # fresh full noise at both: favours the cheat
+    n = r.shape[1] // 2
+    a, b = np.fft.rfft(r[:, :n]), np.fft.rfft(r[:, n:])
+    om = 2 * np.pi * np.fft.rfftfreq(n)[1:] / DT
+    si = np.sin(om * DT / 2) / DT
+    ok = si < 0.95
+    k = 2 * np.arcsin(si[ok])
+    c = (np.conj(a[:, 1:][:, ok]) * b[:, 1:][:, ok] * np.exp(1j * k * gap)).real.sum(1)
+    return c / np.sqrt(ok.sum() / 2) / n
+
+
+def honest_detector_tv(f, extra=1, waves=1):
+    """Most any test could gain (total variation) when the detectors are honest
+    and the error has share f of their noise, for any wave sent. The chance ratio
+    has E = E exp(<error, error'>); uniform errors are sub-Gaussian, which gives
+    prod (1 - f^2 kappa^2)^(-1/2), kappa being the error's weight in each
+    direction. `extra`: allow for this many times as many readings
+    of each wave. `waves`: this many waves, one at a time, each chosen as you like."""
+    if Rounder._shape is None:
+        Rounder(f)
+    q = (f * extra * Rounder._kappa) ** 2
+    return 1.0 if q.max() >= 1 else float(min(1, 0.5 * np.sqrt(np.expm1(min(50.0, -0.5 * waves * np.log1p(-q).sum())))))
+
+
 def index_bits(rounder, ch, rng, n=400):
     """Mean stored bits per wave: length of an ideal code for the rounded numbers
     given their dither, knowing only each number's typical size (a Gaussian model)."""
@@ -226,7 +283,9 @@ def noise_control_kl(f, numbers=None):
     swap each stored number's uniform rounding error for a Gaussian of equal size."""
     from scipy.stats import norm
     if numbers is None:
-        numbers = 4 * (NREG // 2) + 2 + (len(Rounder._shape[2]) if Rounder._shape else 0)
+        if Rounder._shape is None:
+            Rounder(f)
+        numbers = 4 * (NREG // 2) + 2 + len(Rounder._shape[2])
     if f >= 1:
         return numbers * 0.5 * np.log(np.pi * np.e / 6)
     x = np.linspace(-9, 9, 40001)

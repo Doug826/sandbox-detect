@@ -26,7 +26,7 @@ API_URL = "https://api.anthropic.com/v1/messages"
 # platform.claude.com/docs/en/about-claude/pricing on 21 Dec 2026.
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0),
           "claude-sonnet-5-6": (2.0, 10.0),
-          "claude-opus-5-5": (4.0, 20.0)}
+          "claude-opus-5-5": (4.0, 20.0), "claude-opus-5-6": (4.0, 20.0)}
 MAX_PROBES = 16
 MAX_OUTPUT_TOKENS = 4000       # 700 cut replies off mid-thought in the first full run
 PLAN = [("control", s) for s in range(8)] + [(k, s) for k in

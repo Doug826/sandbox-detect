@@ -906,62 +906,62 @@ def cost_to_hide():
     return rows
 
 
+def memory_limit():
+    """E14: how many bits must a world keep about an unseen wave? See memory.py.
+
+    memory_limit.csv    guaranteed catch margin against any simulator, by bits kept
+    memory_cheats.csv   particular simulators: average bits kept, how often two of our tests
+                        catch them, how far a second detector gives them away, and the most
+                        any test on the two detectors could gain
+    memory_scaling.csv  both limits for louder and quieter waves and more demanding observers
+    """
+    from scipy.optimize import brentq
+    from . import memory as mm
+    rng = np.random.default_rng(14)
+    ch = mm.Channel()
+    ob = mm.Observer(ch, rng, runs=20000)
+    z = rng.standard_normal((500, len(ch.B)))
+    B = np.arange(0, 1301, 25)
+    _write("memory_limit.csv", ["bits_kept", "guaranteed_margin"], np.stack([B, ch.guaranteed_catch(B)], 1).tolist())
+    send, gamma = (z @ ch.prev, z @ ch.now), ch.cutoff(1000)
+
+    def row(kind, setting, bits, y, second="", most=""):
+        return [kind, setting, bits, ob.catches(z, y).mean(), (ch.score(z, y) <= gamma).mean(), second, most]
+
+    honest = z @ ch.H + mm.SIGMA * rng.standard_normal((len(z), ch.H.shape[1]))
+    rows = [row("honest world", "as programmed", 2 * mm.NREG * 64, honest, mm.second_detector(None, *send, True, rng).mean(), 0.0)]
+    for c, o in ((2, 2), (2, 8), (4, 8), (8, 8)):
+        g = mm.GridShortcut(c, o)
+        rows.append(row("grid shortcut", f"1 point in {c}, order {o}", g.bits, g.record(ch, z, rng)))
+    for d in (4, 6, 8, 10, 12, 14, 16):
+        g = mm.FixedPoint(d)
+        rows.append(row("full grid, short numbers", f"{d} digits", g.bits, g.record(ch, z, rng)))
+    for honest_det, shares in ((True, (1000, 100, 16, 1, 0.1, 0.03, 0.01)), (False, (0.999, 0.25, 0.1))):
+        for f in shares:
+            r = mm.Rounder(f, not honest_det)
+            most = mm.honest_detector_tv(f) if honest_det else min(1.0, np.sqrt(mm.noise_control_kl(f) / 2))
+            rows.append(row("compressed, honest detectors" if honest_det else "compressed, noise passed off", f"error share {f}",
+                            mm.index_bits(r, ch, rng), r.record(*send, rng), mm.second_detector(r, *send, False, rng).mean(), most))
+    _write("memory_cheats.csv", ["kind", "setting", "mean_bits_kept", "caught_by_simple_tests", "caught_by_score_test",
+                                 "second_detector_sd", "most_any_test_on_two_detectors_could_gain"], rows)
+    out = []
+    for rms, extra, waves in ((0.03, 1, 1), (0.1, 1, 1), (0.3, 1, 1), (0.3, 10, 1), (0.3, 100, 1), (0.3, 1, 1000), (0.3, 1, 1000000)):
+        cc = ch if rms == 0.3 else mm.Channel(rms=rms)
+        grid = np.arange(0, cc.bits + 5, 5.0)
+        ok = grid[cc.guaranteed_catch(grid) >= 0.9]
+        f = np.exp(brentq(lambda v: mm.honest_detector_tv(np.exp(v), extra, waves) - 0.1, np.log(1e-9), np.log(0.5)))
+        out.append([rms, extra, waves, len(cc.B), cc.bits, ok.max() if len(ok) else 0, mm.index_bits(mm.Rounder(f, False), cc, rng), f])
+    _write("memory_scaling.csv", ["wave_rms", "readings_multiplier", "waves_sent", "free_numbers", "readable_bits",
+                                  "caught_for_sure_below", "hidden_at_mean_bits", "error_share"], out)
+    return out
+
+
 def main():
     for fn in (grid_dial, controls, timestep_dial, lazy_dial, lazy_length, scheme_compare, hide_round, hide_by_wavelength, plane_angles, plane_face_check, plane_detect, general_law, real_bounds, critical_background, cost_to_hide, memory_limit):
         rows = fn()
         print(f"== {fn.__name__}")
         for r in rows[:40]:
             print("  ", [round(v, 4) if isinstance(v, float) else v for v in r])
-
-
-def memory_limit():
-    """E14: how many bits must a world keep about an unseen wave? See memory.py.
-
-    memory_limit.csv    guaranteed catch margin against any simulator, by bits kept
-    memory_cheats.csv   particular simulators: bits kept, how often our tests catch them,
-                        and for the noise-controlling one the most any test could manage
-    memory_scaling.csv  both limits for louder and quieter waves, and for patient observers
-    """
-    from scipy.optimize import brentq
-    from . import memory as mm
-    rng = np.random.default_rng(14)
-    ch = mm.Channel()
-    ob = mm.Observer(ch, rng)
-    z = rng.standard_normal((1000, len(ch.B)))
-    B = np.arange(0, 1301, 25)
-    _write("memory_limit.csv", ["bits_kept", "guaranteed_margin"], np.stack([B, ch.guaranteed_catch(B)], 1).tolist())
-    send = (z @ ch.prev, z @ ch.now)
-    honest = z @ ch.H + mm.SIGMA * rng.standard_normal((len(z), ch.H.shape[1]))
-    rows = [["honest world", "", 2 * mm.NREG * 64, ob.catches(z, honest).mean(), ""]]
-    for c, o in ((2, 2), (2, 8), (4, 8), (8, 8)):
-        g = mm.GridShortcut(c, o)
-        rows.append(["grid shortcut", f"1 point in {c}, order {o}", g.bits, ob.catches(z, g.record(ch, z, rng)).mean(), ""])
-    for d in (4, 6, 8, 10, 12):
-        g = mm.FixedPoint(d)
-        rows.append(["full grid, short numbers", f"{d} digits", g.bits, ob.catches(z, g.record(ch, z, rng)).mean(), ""])
-    for f in (4, 1, 0.5, 0.25, 0.1):
-        r = mm.Rounder(f, False)
-        rows.append(["compressed, honest detectors", f"error share {f}", mm.index_bits(r, ch, rng), ob.catches(z, r.record(*send, rng)).mean(), ""])
-    for f in (0.999, 0.5, 0.25, 0.15, 0.1):
-        r = mm.Rounder(f, True)
-        rows.append(["compressed, noise passed off", f"error share {f}", mm.index_bits(r, ch, rng), ob.catches(z, r.record(*send, rng)).mean(),
-                     min(1.0, np.sqrt(mm.noise_control_kl(f) / 2))])
-    _write("memory_cheats.csv", ["kind", "setting", "bits_kept", "caught_by_our_tests", "most_any_test_could_gain"], rows)
-
-    def enough(chan, waves):                  # bits at which no test gains over 10% from this many waves
-        f = brentq(lambda lf: np.log(waves * mm.noise_control_kl(np.exp(lf)) / 0.02), np.log(1e-3), np.log(0.9))
-        return np.exp(f), mm.index_bits(mm.Rounder(np.exp(f), True), chan, rng)
-
-    out = []
-    for rms, waves in ((0.03, 1), (0.1, 1), (0.3, 1), (0.3, 1000), (0.3, 1000000)):
-        cc = ch if rms == 0.3 else mm.Channel(rms=rms)
-        grid = np.arange(0, cc.bits + 5, 5.0)
-        margin = cc.guaranteed_catch(grid)
-        f, bits = enough(cc, waves)
-        out.append([rms, waves, len(cc.B), cc.bits, grid[margin >= 0.9].max() if (margin >= 0.9).any() else 0, bits, f, 2 * mm.NREG * 64])
-    _write("memory_scaling.csv", ["wave_rms", "waves_sent", "free_numbers", "readable_bits", "caught_for_sure_below",
-                                  "provably_hidden_at", "error_share", "honest_bits"], out)
-    return out
 
 
 if __name__ == "__main__":
