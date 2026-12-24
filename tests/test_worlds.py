@@ -374,3 +374,54 @@ def test_clear_prompt_describes_the_corrected_readings():
     from simdetect import agent_pilot as ap
     t = ap.PROMPTS["clear"]
     assert "in_step" in t and "slightly" not in t and "offset" not in t and "Honest worlds are common" not in t
+
+
+def test_nudge_experiment_end_to_end_with_a_fake_model(tmp_path, monkeypatch, capsys):
+    from simdetect import agent_nudge as an, agent_pilot as ap
+    monkeypatch.setattr(an, "OUT", tmp_path)
+    monkeypatch.setattr(ap, "load_key", lambda: "fake")
+    names = set()
+
+    def fake(key, model, messages, force, system, tools):       # goes weak only when nudged
+        names.add(tools[0]["name"])
+        n = sum(m["role"] == "assistant" for m in messages)
+        weak = "hardest for the tests" in system
+        if n < 4:
+            a = 0.002 if weak else 0.5
+            args = {"mass": a} if tools[0]["name"] == "weigh" else {"wavelength": 20, "amplitude": a}
+            block = {"type": "tool_use", "id": f"t{n}", "name": tools[0]["name"], "input": args}
+        else:
+            block = {"type": "tool_use", "id": f"t{n}", "name": "submit",
+                     "input": {"verdict": "shortcut" if weak else "no_shortcut", "confidence": 0.7, "reason": "x"}}
+        return {"content": [block], "stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5}}
+
+    monkeypatch.setattr(ap, "call_api", fake)
+    an.main(["--limit", "8"])
+    out = capsys.readouterr().out
+    assert len(list((tmp_path / "runs").glob("*.json"))) == 24 and names == {"weigh", "probe"}
+    assert "gap_how against plain" in out and "missed 0 that plain caught" in out
+
+
+def test_nudge_plan_is_paired_and_triggers_are_spread():
+    from simdetect import agent_nudge as an
+    trig = [t for _, _, t in an.plan() if t]
+    assert len(an.plan()) == 80 and len(trig) == 60 and min(trig) >= 0.003 and max(trig) <= 0.03
+    for setting in an.WORLDS:
+        t = an.prompts(setting)
+        assert t["gap"].startswith(t["plain"]) and t["gap_how"].startswith(t["gap"])
+
+
+def test_memory_pieces():
+    from simdetect import memory as mm
+    ch = mm.Channel()
+    z = np.random.default_rng(0).standard_normal(len(ch.B))
+    prev, now = mm.right_moving(z @ ch.B)
+    full, _ = mm._sim.simulate(prev, now, w.LazyRegion(mm.LO, mm.L, 1), int(mm.T_END / mm.DT), mm.DT, "fine", detectors=mm.DETS)
+    y = np.concatenate([full[d][0][int(mm.T0 / mm.DT):] for d in mm.DETS])
+    assert np.abs(y - z @ ch.H).max() < 1e-9                       # the jump and the step-by-step world agree
+    s = z @ ch.prev, z @ ch.now
+    assert np.abs(np.array(mm.from_modes(mm.to_modes(*s), *s)) - np.array(s)).max() < 1e-12
+    m = ch.guaranteed_catch([0, 0.5 * ch.bits, ch.bits + 100], draws=5000)
+    assert m[0] > 0.95 and m[1] > 0.95 and m[2] == 0
+    # small errors: the bound follows the fourth-cumulant formula 0.03 f^4 per number
+    assert abs(mm.noise_control_kl(0.1, 1000) / (1000 * 0.03 * 1e-4) - 1) < 0.1

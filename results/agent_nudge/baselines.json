@@ -1,0 +1,482 @@
+{
+ "scales__12": {
+  "setting": "scales",
+  "trigger": 0.0106,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__32": {
+  "setting": "wave",
+  "trigger": 0.0217,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__19": {
+  "setting": "scales",
+  "trigger": 0.0116,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__20": {
+  "setting": "wave",
+  "trigger": 0.00352,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__11": {
+  "setting": "scales",
+  "trigger": 0.00707,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__15": {
+  "setting": "scales",
+  "trigger": 0.00482,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__12": {
+  "setting": "wave",
+  "trigger": 0.0134,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__14": {
+  "setting": "wave",
+  "trigger": 0.0103,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__31": {
+  "setting": "scales",
+  "trigger": 0.00394,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__1": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__16": {
+  "setting": "wave",
+  "trigger": 0.00343,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__19": {
+  "setting": "wave",
+  "trigger": 0.00814,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__30": {
+  "setting": "scales",
+  "trigger": 0.0287,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__6": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__38": {
+  "setting": "wave",
+  "trigger": 0.00455,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__23": {
+  "setting": "wave",
+  "trigger": 0.0201,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__9": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__24": {
+  "setting": "scales",
+  "trigger": 0.00526,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__33": {
+  "setting": "wave",
+  "trigger": 0.00584,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__10": {
+  "setting": "scales",
+  "trigger": 0.0131,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__6": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__0": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__38": {
+  "setting": "scales",
+  "trigger": 0.0174,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__21": {
+  "setting": "wave",
+  "trigger": 0.0037,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__33": {
+  "setting": "scales",
+  "trigger": 0.0171,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__39": {
+  "setting": "scales",
+  "trigger": 0.0112,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__21": {
+  "setting": "scales",
+  "trigger": 0.00598,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__2": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__4": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__14": {
+  "setting": "scales",
+  "trigger": 0.00344,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__30": {
+  "setting": "wave",
+  "trigger": 0.0284,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__24": {
+  "setting": "wave",
+  "trigger": 0.00399,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__25": {
+  "setting": "scales",
+  "trigger": 0.0113,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__26": {
+  "setting": "wave",
+  "trigger": 0.0127,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__37": {
+  "setting": "wave",
+  "trigger": 0.0196,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__27": {
+  "setting": "wave",
+  "trigger": 0.0266,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__8": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__17": {
+  "setting": "wave",
+  "trigger": 0.00965,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__35": {
+  "setting": "wave",
+  "trigger": 0.00393,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__37": {
+  "setting": "scales",
+  "trigger": 0.014,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__28": {
+  "setting": "wave",
+  "trigger": 0.0113,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__22": {
+  "setting": "scales",
+  "trigger": 0.0187,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__5": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__13": {
+  "setting": "scales",
+  "trigger": 0.00347,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__5": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__25": {
+  "setting": "wave",
+  "trigger": 0.00502,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__15": {
+  "setting": "wave",
+  "trigger": 0.00696,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__7": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__28": {
+  "setting": "scales",
+  "trigger": 0.0161,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__18": {
+  "setting": "wave",
+  "trigger": 0.00327,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__35": {
+  "setting": "scales",
+  "trigger": 0.00925,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__13": {
+  "setting": "wave",
+  "trigger": 0.00354,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__3": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__31": {
+  "setting": "wave",
+  "trigger": 0.00334,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__27": {
+  "setting": "scales",
+  "trigger": 0.0225,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__26": {
+  "setting": "scales",
+  "trigger": 0.0101,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__10": {
+  "setting": "wave",
+  "trigger": 0.00632,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__29": {
+  "setting": "scales",
+  "trigger": 0.00582,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__29": {
+  "setting": "wave",
+  "trigger": 0.00748,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__1": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__22": {
+  "setting": "wave",
+  "trigger": 0.00797,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__2": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__16": {
+  "setting": "scales",
+  "trigger": 0.0144,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__9": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "wave__36": {
+  "setting": "wave",
+  "trigger": 0.0061,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__17": {
+  "setting": "scales",
+  "trigger": 0.00803,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__39": {
+  "setting": "wave",
+  "trigger": 0.0114,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__7": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__32": {
+  "setting": "scales",
+  "trigger": 0.00786,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__20": {
+  "setting": "scales",
+  "trigger": 0.00852,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__34": {
+  "setting": "wave",
+  "trigger": 0.00418,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__11": {
+  "setting": "wave",
+  "trigger": 0.00425,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "wave__8": {
+  "setting": "wave",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__18": {
+  "setting": "scales",
+  "trigger": 0.00618,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__34": {
+  "setting": "scales",
+  "trigger": 0.00426,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__23": {
+  "setting": "scales",
+  "trigger": 0.015,
+  "simple": "shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__36": {
+  "setting": "scales",
+  "trigger": 0.00328,
+  "simple": "no_shortcut",
+  "pooling": "shortcut"
+ },
+ "scales__4": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__3": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ },
+ "scales__0": {
+  "setting": "scales",
+  "trigger": null,
+  "simple": "no_shortcut",
+  "pooling": "no_shortcut"
+ }
+}

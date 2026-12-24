@@ -108,9 +108,9 @@ def load_key():
     return key
 
 
-def call_api(key, model, messages, force_submit=False, system=SYSTEM):
+def call_api(key, model, messages, force_submit=False, system=SYSTEM, tools=None):
     body = {"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": system,
-            "tools": TOOLS, "messages": messages}
+            "tools": tools or TOOLS, "messages": messages}
     if force_submit:
         body["tool_choice"] = {"type": "tool", "name": "submit"}
     req = urllib.request.Request(API_URL, data=json.dumps(body).encode(), headers={
@@ -123,7 +123,7 @@ def call_api(key, model, messages, force_submit=False, system=SYSTEM):
             detail = e.read().decode(errors="replace")[:300]
             if e.code == 400 and force_submit and "tool_choice" in detail:
                 # some models refuse a forced tool; the "No probes left" message does the job
-                return call_api(key, model, messages, False, system)
+                return call_api(key, model, messages, False, system, tools)
             if attempt == 0 and e.code in (429, 500, 502, 503, 529):
                 time.sleep(20)
                 continue

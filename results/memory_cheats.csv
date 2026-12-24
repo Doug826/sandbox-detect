@@ -1,0 +1,21 @@
+kind,setting,bits_kept,caught_by_our_tests,most_any_test_could_gain
+honest world,,147584,0.006,
+grid shortcut,"1 point in 2, order 2",73856,1.0,
+grid shortcut,"1 point in 2, order 8",73856,1.0,
+grid shortcut,"1 point in 4, order 8",36992,1.0,
+grid shortcut,"1 point in 8, order 8",18560,1.0,
+"full grid, short numbers",4 digits,9224,1.0,
+"full grid, short numbers",6 digits,13836,1.0,
+"full grid, short numbers",8 digits,18448,1.0,
+"full grid, short numbers",10 digits,23060,0.977,
+"full grid, short numbers",12 digits,27672,0.27,
+"compressed, honest detectors",error share 4,1368.7641893054624,1.0,
+"compressed, honest detectors",error share 1,1733.77445947081,1.0,
+"compressed, honest detectors",error share 0.5,1914.5495048851865,0.612,
+"compressed, honest detectors",error share 0.25,2103.524107352947,0.134,
+"compressed, honest detectors",error share 0.1,2351.7543441261287,0.024,
+"compressed, noise passed off",error share 0.999,1732.3950217603424,0.008,1.0
+"compressed, noise passed off",error share 0.5,1918.3322828694822,0.012,1.0
+"compressed, noise passed off",error share 0.25,2102.873941991601,0.014,0.39152754433726245
+"compressed, noise passed off",error share 0.15,2240.2628898986673,0.014,0.13664826162546576
+"compressed, noise passed off",error share 0.1,2350.2280107919205,0.008,0.060078929479386256
