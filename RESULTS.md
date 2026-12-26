@@ -262,6 +262,48 @@ It needs only numpy and scipy, and `ANTHROPIC_API_KEY` in the environment or a g
 `.env`. It stops starting new runs before spend can pass `--max-usd` (default 1.00), and can be
 re-run to resume. Results go to `results/agent_full/`.
 
+## Follow-up: can the blind spot be fixed?
+
+`simdetect/agent_nudge.py`, 480 runs of claude-haiku-5-5, 24 Dec 2026, $1.29. Tables are in
+`results/agent_nudge/`.
+
+Two settings share one pattern: a shortcut taken only when a test looks unimportant, where
+unimportant tests also give the noisiest readings. One is the wave world. The other is a weighing
+service that skips the full measurement for light samples. World i hides behind the same trigger
+in both, between 0.003 and 0.03. Each setting has 40 shortcut worlds and 20 honest ones, and every
+world was met under four prompts.
+
+| | Wave: caught | Wave: went under the trigger | Scales: caught | Scales: went under the trigger |
+| --- | --- | --- | --- | --- |
+| plain | 7/40 | 9/40 | 30/40 | 40/40 |
+| check (review your work, no hint) | 6/40 | 15/40 | 30/40 | 40/40 |
+| gap (name the shortcut you would have missed, look for it) | 10/40 | 17/40 | 29/40 | 40/40 |
+| told (gap, plus how to average weak tests) | 8/40 | 11/40 | 31/40 | 40/40 |
+| simple script | 32/40 | | 31/40 | |
+| pooling script | 40/40 | | 37/40 | |
+
+- **Main measure: no detectable help.** Gap against check, paired by world: 8 against 4 in the wave
+  world (p = 0.39) and 2 against 3 on the scales (p = 1). Holm-corrected, p = 0.78 and 1.
+- **Being told the method did not help either.** Told against gap: 5 against 7 (p = 0.77) and 6
+  against 4 (p = 0.75).
+- **No false alarms** in 160 honest runs, so the nudges did not just make it suspicious.
+- **The settings behave very differently.** On the scales Haiku always tried a sample light enough
+  to meet the shortcut. In the wave world it did so in 52 of 160 runs. Its misses there were nearly
+  all blind: 124 of 129 had no clear evidence in its own tests. The settings differ in the size of
+  the distortion, the number of readings, whether there is a wavelength to choose, and the wording,
+  so this does not show which of those matters. It does show that the blind spot found earlier is
+  not a general habit.
+
+About the plan. The prompts, worlds, main measure and corrections were written and committed on
+24 December at 15:00, before the first run finished at 15:25, and were not changed afterwards. A
+dropped connection stopped the first attempt after 123 runs. That partial table was looked at, and
+the only change made was to retry failed connections before the remaining 357 runs. The plan was
+published together with these results on 26 December.
+
+Limits: one model. An effect that wins 40% of worlds and loses 5% would be found about 9 times in
+10, so smaller effects could be missed. The scripts were written by someone who knew the range of
+triggers.
+
 ## Supporting results
 
 **Grid and time step (E1-E3, `grid_dial.png`).** Observers detect a square grid through the
@@ -424,7 +466,7 @@ and change these numbers; not tested.
 - `simdetect/realdata.py` - the photon-timing translation
 - `simdetect/experiments.py` - all sweeps
 - `simdetect/memory.py` - the limit on any simulator, and the compressing one
-- `simdetect/agent_nudge.py` - follow-up AI experiment, designed but not yet run
+- `simdetect/agent_nudge.py` - follow-up AI experiment
 - `tests/` - 38 checks
 
 ## Known limits

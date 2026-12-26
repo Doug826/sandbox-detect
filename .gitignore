@@ -7,3 +7,4 @@ simdetect/_plane.so
 results/agent_pilot/runs/
 results/agent_full/runs/
 results/agent_full_v1_cap700/runs/
+results/agent_nudge/runs/

@@ -41,6 +41,15 @@ for label, want in EXPECTED.items():
     ok &= good
     print(f"{label:28s}" + "".join(f"{v:6d}" for v in got[label]) + ("" if good else "   DIFFERS"))
 
+nudge = rows("agent_nudge/runs_claude-haiku-5-5.csv")
+print("\nFollow-up: shortcut worlds caught out of 40, by prompt")
+for setting, want in (("wave", [7, 6, 10, 8]), ("scales", [30, 30, 29, 31])):
+    caught = [sum(x["setting"] == setting and x["prompt"] == p and x["trigger"] != "" and x["verdict"] == "shortcut" for x in nudge)
+              for p in ("plain", "check", "gap", "told")]
+    alarms = sum(x["setting"] == setting and x["trigger"] == "" and x["verdict"] == "shortcut" for x in nudge)
+    ok &= caught == want and alarms == 0
+    print(f"{setting:8s}", dict(zip(("plain", "check", "gap", "told"), caught)), f"false alarms {alarms}")
+
 print("\nFormula against full simulation, share of cases within 25%")
 for name, n in (("general_law.csv", 113), ("general_law_new_settings.csv", 75)):
     use = [x for x in rows(name) if x["phase_error"] not in ("", "nan") and float(x["k_c_over_pi"]) < 0.5

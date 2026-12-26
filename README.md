@@ -6,7 +6,7 @@ Doug Christopher, 23 December 2026. Exploratory work, not peer reviewed. These a
 
 ## Main results
 
-**The AI models rarely looked where a shortcut would hide.** Some of the worlds switch to full detail when they sense a strong test wave, so only faint waves can expose them. With 16 test waves each, Claude Haiku 5.5 caught 16 of 40 such runs and Claude Sonnet 5.6 caught 24. A script that sent very faint waves and averaged repeats caught all 40 with the same budget.
+**In the wave world, the AI models rarely looked where a shortcut would hide.** Some of the worlds switch to full detail when they sense a strong test wave, so only faint waves can expose them. With 16 test waves each, Claude Haiku 5.5 caught 16 of 40 such runs and Claude Sonnet 5.6 caught 24. A script that sent very faint waves and averaged repeats caught all 40 with the same budget.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/who_caught_it_dark.png">
@@ -14,6 +14,17 @@ Doug Christopher, 23 December 2026. Exploratory work, not peer reviewed. These a
 </picture>
 
 Each filled dot is a run that caught the shortcut. The scripts were written by someone who knew how the worlds worked, so they show the budget was enough and aren't a fair rival. Haiku's runs here use a corrected setup. Sonnet's use an earlier one with two faults, described in [RESULTS.md](RESULTS.md#agent-experiment). In 20 honest worlds, Haiku and both scripts raised no false alarms and Sonnet raised one.
+
+**Telling the model about its blind spot didn't fix it, and the blind spot depends on the setting.** In a follow-up, Haiku met the same kind of cheat in the wave world and in a made-up weighing service that skips the full measurement for light samples. Asking it to name the cheat its tests would have missed, and then look for exactly that, made no detectable difference. Neither did telling it how.
+
+| Prompt | Wave world | Weighing service |
+| --- | --- | --- |
+| Plain | 7 of 40 caught | 30 of 40 |
+| Check your work | 6 of 40 | 30 of 40 |
+| Name what you'd have missed and look for it | 10 of 40 | 29 of 40 |
+| The same, plus how to do it | 8 of 40 | 31 of 40 |
+
+There were no false alarms in 160 honest runs. On the scales Haiku tried a sample light enough to meet the cheat every time. In the wave world it mostly didn't. So "models don't look where a cheat would hide" isn't a general rule. The two settings differ in several ways, and this test can't say which one matters. The plan was fixed before the first run and didn't change.
 
 **One formula predicts how much a skipped region gives away.** It adds the error a wave picks up while crossing the region to the echo sent back by the region's edges. It has nothing fitted to the simulations, and it matched them within 25% in all 113 original test cases and in 75 more with settings chosen afterwards.
 
